@@ -387,6 +387,29 @@ const loadConsumer = (relativePath) => {
 	return context.module.exports;
 };
 
+test("a failed Hilichurl reward redemption reaches the scheduled notification with its official web link", async t => {
+	const { workshop, replies } = await setup(t);
+	app.HoyoLab.errorMessage = HoyoLab.errorMessage;
+	const character = { ...account, platform: "genshin" };
+	const reward = { award_id: 77, name: "Synthetic Primogems", cost: 10, status: 1 };
+	const exchange = ok({ type: 1, exchange_code: "EVENT-REWARD", award_id: 77 });
+	replies.push(info(), ok({ task_list: []}), info(), shop([reward]), exchange, { body: { retcode: -2011, message: "Synthetic failure" } });
+	const result = await workshop.run(character);
+	assert.equal(result.status, "partial");
+	const link = "https://genshin.hoyoverse.com/en/gift?code=EVENT-REWARD";
+	assert.ok(result.data.errors[0].includes(link));
+
+	const messages = [];
+	app.HoyoLab.getActiveAccounts = () => [character];
+	app.HoyoLab.get = () => ({ hilichurl: async () => result });
+	app.Utils.escapeCharacters = text => text;
+	app.Platform = { getForAccount: () => [{ name: "telegram", send: async message => messages.push(message) }]};
+	await loadConsumer("../crons/hilichurl/index.js").code();
+	assert.equal(messages.length, 1);
+	assert.ok(messages[0].includes("Synthetic failure"));
+	assert.ok(messages[0].includes(link));
+});
+
 for (const status of ["failed", "partial", "no_activity"]) {
 	test(`cron and manual command interpret ${status} without false success`, async t => {
 		const { workshop, replies } = await setup(t);

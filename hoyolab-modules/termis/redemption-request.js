@@ -45,7 +45,7 @@ const getRole = async (account) => {
 	return { success: true, role };
 };
 
-const redeemCode = async (account, code) => {
+const redeemCode = async (account, code, options) => {
 	const discovery = await getRole(account);
 	if (!discovery.success) {
 		if (discovery.loginExpired) {
@@ -78,7 +78,10 @@ const redeemCode = async (account, code) => {
 			Cookie: account.cookie,
 			"x-rpc-language": getGiftLanguage()
 		}
-	}, { profile: "HoYoLabDesktopWeb", persist: true, queueAccount: account });
+	}, { ...options, profile: "HoYoLabDesktopWeb", persist: true, queueAccount: account });
+	if (res.alreadyRedeemed) {
+		return { success: false, alreadyRedeemed: true };
+	}
 	if (res.statusCode !== 200 || typeof res.body?.retcode !== "number") {
 		return { success: false, reason: t("Redemption request failed; will retry on the next run.") };
 	}

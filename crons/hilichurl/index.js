@@ -2,6 +2,7 @@ const { t } = require("../../localization/index.js");
 
 const { setTimeout: sleep } = require("node:timers/promises");
 const config = require("../../config.js");
+const { notifyRedemption } = require("../../hoyolab-modules/redemption-notification.js");
 
 module.exports = {
 	name: "hilichurl",
@@ -37,6 +38,9 @@ module.exports = {
 
 			try {
 				const result = await platform.hilichurl(account);
+				for (const failure of result.data?.redemptionFailures ?? []) {
+					await notifyRedemption("failed", { ...failure, account });
+				}
 				if (!result.success) {
 					app.Logger.warn("Cron:Hilichurl", {
 						message: t("Hilichurl automation failed"),

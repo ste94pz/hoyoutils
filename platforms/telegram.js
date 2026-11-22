@@ -1,4 +1,6 @@
 const { t } = require("../localization/index.js");
+const { randomUUID } = require("node:crypto");
+const { confirmationPrompt, redeemForCommand } = require("../commands/redeem/index.js");
 
 module.exports = class Telegram extends require("./template.js") {
 	lastUpdatedId = 0;
@@ -12,6 +14,7 @@ module.exports = class Telegram extends require("./template.js") {
 	#pollDelay = 5000;
 	#pollFailures = 0;
 	#destroyed = false;
+	#redemptionConfirmation;
 
 	static possibleCommands = [
 		"/stamina",
@@ -78,6 +81,7 @@ module.exports = class Telegram extends require("./template.js") {
 	destroy () {
 		this.#destroyed = true;
 		clearTimeout(this.#pollTimer);
+		this.#redemptionConfirmation?.resolve(false);
 	}
 
 	async #getUpdates () {
@@ -236,9 +240,10 @@ module.exports = class Telegram extends require("./template.js") {
 
 					await this.send(t("Please enter the code you want to redeem:"));
 
-					const code = await this.waitForUserInput(messageData.callback_query.from.id);
+					const { from, message } = messageData.callback_query;
+					const code = await this.waitForUserInput(from.id, message?.chat?.id);
 
-					if (code) {
+					if (code?.trim()) {
 						if (game === "zzz") {
 							game = "nap";
 						}
@@ -249,14 +254,8 @@ module.exports = class Telegram extends require("./template.js") {
 							game = "genshin";
 						}
 
-						const res = await app.HoyoLab.redeemCode(game, uid, code);
-						if (!res.success) {
-							const reason = this.prepareMessage(res.data.reason);
-							await this.send(t `Failed to redeem code: ${reason}`);
-						}
-						else {
-							await this.send(t `Successfully redeemed code: ${code}`);
-						}
+						const res = await redeemForCommand(game, uid, code, code => this.#confirmRedemption(from.id, code));
+						await this.send(res.reply, { parse_mode: undefined });
 					}
 					return;
 				}
@@ -270,6 +269,41 @@ module.exports = class Telegram extends require("./template.js") {
 		if (message) {
 			return message;
 		}
+	}
+
+	async #confirmRedemption (userId, code) {
+		const prefix = `redeem-confirm:${randomUUID()}:`;
+		const decision = new Promise(resolve => {
+			this.#redemptionConfirmation = { userId, prefix, resolve };
+		});
+		const timer = setTimeout(() => this.#redemptionConfirmation?.resolve(false), 60_000);
+		try {
+			await this.send(confirmationPrompt(code), {
+				parse_mode: undefined,
+				reply_markup: { inline_keyboard: [[
+					{ text: t("Try again"), callback_data: `${prefix}yes` },
+					{ text: t("Cancel"), callback_data: `${prefix}no` }
+				]]}
+			});
+			return await decision;
+		}
+		finally {
+			clearTimeout(timer);
+			this.#redemptionConfirmation = undefined;
+		}
+	}
+
+	async #handleRedemptionConfirmation (query) {
+		const pending = this.#redemptionConfirmation;
+		if (pending && query.from.id === pending.userId && String(query.message?.chat?.id) === String(this.chatId)
+			&& (query.data === `${pending.prefix}yes` || query.data === `${pending.prefix}no`)) {
+			pending.resolve(query.data.endsWith(":yes"));
+		}
+		await app.Got("API", {
+			url: `https://api.telegram.org/bot${this.token}/answerCallbackQuery`,
+			method: "POST",
+			json: { callback_query_id: query.id }
+		});
 	}
 
 	prepareMessage (messageData) {
@@ -286,10 +320,10 @@ module.exports = class Telegram extends require("./template.js") {
 		this.messageListeners = this.messageListeners.filter((l) => l !== listener);
 	}
 
-	async waitForUserInput (userId) {
+	async waitForUserInput (userId, chatId) {
 		return new Promise((resolve) => {
 			const listener = async (msgData) => {
-				if (msgData.message && msgData.message.from.id === userId) {
+				if (msgData.message?.from.id === userId && (chatId === undefined || msgData.message.chat.id === chatId)) {
 					const code = msgData.message.text;
 					this.removeMessageListener(listener);
 					resolve(code);
@@ -301,7 +335,12 @@ module.exports = class Telegram extends require("./template.js") {
 
 	async processMessageUpdates (result) {
 		for (const update of result) {
-			if (update.callback_query && !this.handlingCallbackQuery) {
+			if (update.callback_query?.data?.startsWith("redeem-confirm:")) {
+				void this.#handleRedemptionConfirmation(update.callback_query).catch(() => {
+					app.Logger.error("Telegram", t("Telegram callback handling failed"));
+				});
+			}
+			else if (update.callback_query && !this.handlingCallbackQuery) {
 				// Redemption waits for a later update containing the user's code.
 				// Keep polling while that conversation is pending and handle its errors.
 				void this.handleMessage(update).catch(() => {

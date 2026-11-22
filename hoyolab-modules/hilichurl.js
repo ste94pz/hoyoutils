@@ -13,6 +13,7 @@ const { getLanguage } = require("../gots/hoyolab-contexts/language.js");
 const { APP_VERSION } = require("../gots/hoyolab-contexts/constants.js");
 const requestWithEventBackoff = require("./event-rate-limit.js");
 const { canRestoreRedemption, redeemWithRefresh } = require("./redemption-request.js");
+const { appendRedemptionLink } = require("./redemption-notification.js");
 const HILICHURL_BASE_URL = "https://sg-public-api.hoyolab.com/event/e2023mimotravel/qiuqiu";
 
 // Task status enum matching HoYoLab API
@@ -350,16 +351,17 @@ module.exports = class HilichurlWorkshop {
 			itemsExchanged: [],
 			codesRedeemed: [],
 			codesObtained: [],
+			redemptionFailures: [],
 			errors: [],
 			points: 0,
 			shopStatus: []
 		};
 
-		const attempt = async (stage, operation, safeMessage = false) => {
+		const attempt = async (stage, operation, safeMessage = false, code) => {
 			let result;
 			try {
 				result = await operation();
-				if (result.success) {
+				if (result.success || result.alreadyRedeemed) {
 					return result;
 				}
 			}
@@ -367,7 +369,17 @@ module.exports = class HilichurlWorkshop {
 				// Transport errors may contain authenticated request options.
 			}
 			const message = (safeMessage && result?.message) || t `Hilichurl operation failed: ${stage}`;
-			results.errors.push(message);
+			if (code) {
+				const reason = result?.message || t("The redemption request failed.");
+				const retcode = result?.retcode;
+				results.errors.push(appendRedemptionLink(t `Failed to redeem code ${code}: ${reason}`, accountData.platform, code, retcode));
+				if (!result?.loginExpired) {
+					results.redemptionFailures.push({ code: { code }, reason, retcode });
+				}
+			}
+			else {
+				results.errors.push(message);
+			}
 			app.Logger.warn(`${this.#instance.fullName}:Hilichurl`, message);
 			return { success: false, message, loginExpired: result?.loginExpired };
 		};
@@ -482,7 +494,7 @@ module.exports = class HilichurlWorkshop {
 					if (code && shouldRedeem) {
 						const redeemResult = await attempt("redeem_code", () => redeemWithRefresh(
 							accountData, code, () => this.#instance.redeemCode(accountData, code), { automatic: true }
-						));
+						), false, code);
 						if (redeemResult.success) {
 							results.codesRedeemed.push(code);
 							app.Logger.info(`${this.#instance.fullName}:Hilichurl`, t `(${accountData.uid}) Redeemed code: ${code}`);

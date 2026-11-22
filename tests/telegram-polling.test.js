@@ -177,3 +177,34 @@ test("callback errors are handled locally without stopping polls or logging raw 
 	assert.doesNotMatch(JSON.stringify(h.logs), /synthetic-secret/);
 	assert.equal(h.pending()[0].delay, 5000);
 });
+
+test("Telegram confirmation accepts only the requesting user and chat and consumes the button once", async t => {
+	const h = harness(t);
+	const sent = [];
+	const redeemed = [];
+	h.telegram.send = async (message, options) => sent.push({ message, options });
+	app.HoyoLab = { redeemCode: async (...args) => {
+		redeemed.push(args);
+		return args[3]?.force ? { success: true } : { success: false, alreadyRedeemed: true };
+	} };
+	const callback = (data, userId = 17, chatId = 42) => ({
+		callback_query: { id: "query", data, from: { id: userId }, message: { chat: { id: chatId } } }
+	});
+
+	await h.telegram.processMessageUpdates([callback("redeem:tot:123")]);
+	await h.telegram.processMessageUpdates([{ message: { from: { id: 17 }, chat: { id: 42 }, text: "synthetic-code" } }]);
+	await new Promise(resolve => setImmediate(resolve));
+	const { message, options } = sent.at(-1);
+	assert.match(message, /already recorded as redeemed/);
+	const [[retry]] = options.reply_markup.inline_keyboard;
+	await h.telegram.processMessageUpdates([callback(retry.callback_data, 18), callback(retry.callback_data, 17, 43)]);
+	assert.deepEqual(redeemed, [["tot", "123", "SYNTHETIC-CODE"]]);
+
+	await h.telegram.processMessageUpdates([callback(retry.callback_data), callback(retry.callback_data)]);
+	await new Promise(resolve => setImmediate(resolve));
+	await h.telegram.processMessageUpdates([callback(retry.callback_data)]);
+	assert.deepEqual(redeemed[1], ["tot", "123", "SYNTHETIC-CODE", { force: true }]);
+	assert.equal(redeemed.length, 2);
+	assert.equal(sent.at(-1).message, "Successfully redeemed code: SYNTHETIC-CODE");
+	assert.equal(h.telegram.handlingCallbackQuery, false);
+});

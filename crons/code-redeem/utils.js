@@ -220,7 +220,7 @@ const checkAndRedeem = async (codes) => {
 					break;
 				}
 
-				if (result.success || FINAL_REDEMPTION_ERRORS.has(result.retcode)) {
+				if (result.success || result.alreadyRedeemed || FINAL_REDEMPTION_ERRORS.has(result.retcode)) {
 					completedCodes.add(normalized);
 					await app.Cache.set({
 						key: accountCacheKey,
@@ -231,7 +231,7 @@ const checkAndRedeem = async (codes) => {
 				if (result.success) {
 					success.push({ account, code });
 				}
-				else {
+				else if (!result.alreadyRedeemed) {
 					failed.push({
 						account,
 						code,

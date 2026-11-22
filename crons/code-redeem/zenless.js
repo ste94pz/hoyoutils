@@ -57,7 +57,11 @@ const redeemCodes = async (accountData, code) => {
 	}
 	const res = await redemption.request;
 
-	if (res.statusCode !== 200) {
+	if (res.alreadyRedeemed) {
+		return { success: false, alreadyRedeemed: true };
+	}
+
+	if (res.statusCode !== 200 || typeof res.body?.retcode !== "number") {
 		throw new app.Error({
 			message: t("API returned non-200 status code"),
 			args: {

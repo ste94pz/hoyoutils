@@ -55,16 +55,16 @@ const getAccount = (overrides = {}) => ({
 	...overrides
 });
 
-const invoke = (game, caller, account) => {
+const invoke = (game, caller, account, giftCode = code) => {
 	const definition = games[game];
 	if (caller === "cron") {
-		return definition.cron.redeemCodes(account, code);
+		return definition.cron.redeemCodes(account, giftCode);
 	}
 	return definition.Class.prototype.redeemCode.call({
 		name: game === "zenless" ? "nap" : game,
 		fullName: game,
 		config: { url: { redemption: `https://${definition.host}/common/apicdkey/api/webExchangeCdkeyRisk` } }
-	}, account, code.code);
+	}, account, giftCode.code);
 };
 
 for (const [game, definition] of Object.entries(games)) {
@@ -172,7 +172,8 @@ for (const game of Object.keys(games)) {
 			{ body: { retcode: 0 } }
 		);
 		assert.equal((await invoke(game, "module", getAccount())).success, true);
-		assert.equal((await invoke(game, "cron", getAccount())).success, true);
+		const secondCode = { code: "ANOTHER-CODE" };
+		assert.equal((await invoke(game, "cron", getAccount(), secondCode)).success, true);
 		assert.deepEqual(harness.delays, [13000, 6000]);
 		const bodies = harness.requests.map(request => {
 			assert.equal(request.method, "POST");
@@ -184,14 +185,14 @@ for (const game of Object.keys(games)) {
 		});
 		assert.equal(bodies[1].t - bodies[0].t, 13000);
 		assert.equal(bodies[2].t - bodies[1].t, 6000);
-		for (const body of bodies) {
+		for (const [index, body] of bodies.entries()) {
 			assert.deepEqual({ ...body, t: 0 }, {
 				t: 0,
 				lang: "it",
 				game_biz: games[game].gameBiz,
 				uid: "synthetic-role",
 				region: "prod_official_eur",
-				cdkey: code.code,
+				cdkey: index < 2 ? code.code : secondCode.code,
 				platform: "4",
 				device_uuid: deviceUuid
 			});

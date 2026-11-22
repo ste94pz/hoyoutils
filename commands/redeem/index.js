@@ -1,4 +1,31 @@
 const { t } = require("../../localization/index.js");
+const { ButtonStyle, ComponentType } = require("discord.js");
+const { appendRedemptionLink } = require("../../hoyolab-modules/redemption-notification.js");
+
+const confirmationPrompt = code => t `Code ${code} is already recorded as redeemed for this character. Try redeeming it again?`;
+
+const redeemForCommand = async (game, uid, code, confirm) => {
+	code = code.trim().toUpperCase();
+	let res = await app.HoyoLab.redeemCode(game, uid, code);
+	if (res.alreadyRedeemed) {
+		if (!confirm) {
+			return { success: false, reply: confirmationPrompt(code) };
+		}
+		if (!await confirm(code)) {
+			return { success: false, reply: t("Redemption cancelled.") };
+		}
+		res = await app.HoyoLab.redeemCode(game, uid, code, { force: true });
+	}
+
+	if (res.success) {
+		return { success: true, reply: t `Successfully redeemed code: ${code}` };
+	}
+	const { reason, retcode, code: attemptedCode } = res.data;
+	return {
+		success: false,
+		reply: appendRedemptionLink(t `Failed to redeem code: ${reason}`, game, attemptedCode, retcode)
+	};
+};
 
 module.exports = {
 	name: "redeem",
@@ -65,7 +92,7 @@ module.exports = {
 				reply: t `No game provided. Supported games are: ${supportedGames.join(", ")}`
 			};
 		}
-		if (!code) {
+		if (!code?.trim()) {
 			if (interaction) {
 				return await interaction.reply({
 					content: t("Please specify a code."),
@@ -83,34 +110,46 @@ module.exports = {
 			game = "nap";
 		}
 
-		code = code.toUpperCase();
-
 		if (interaction) {
 			await interaction.deferReply({ ephemeral: true });
 		}
 
-		const res = await app.HoyoLab.redeemCode(game, uid, code);
-		if (!res.success) {
-			if (interaction) {
-				return interaction.editReply({
-					content: t `Failed to redeem code: ${res.data.reason}`,
-					ephemeral: true
-				});
-			}
-
-			return {
-				success: false,
-				reply: t `Failed to redeem code: ${res.data.reason}`
+		let prompt;
+		const confirm = async code => {
+			const payload = {
+				content: confirmationPrompt(code),
+				components: [{
+					type: ComponentType.ActionRow,
+					components: [
+						{ type: ComponentType.Button, custom_id: "redeem-again", style: ButtonStyle.Primary, label: t("Try again") },
+						{ type: ComponentType.Button, custom_id: "redeem-cancel", style: ButtonStyle.Secondary, label: t("Cancel") }
+					]
+				}]
 			};
+			prompt = interaction ? await interaction.editReply(payload) : await context.channel.send(payload);
+			const button = await prompt.awaitMessageComponent({
+				componentType: ComponentType.Button,
+				filter: button => button.user.id === (interaction?.user ?? context.user).id,
+				time: 60_000
+			}).catch(() => null);
+			if (button) {
+				await button.deferUpdate();
+			}
+			return button?.customId === "redeem-again";
+		};
+		const res = await redeemForCommand(game, uid, code, interaction || context.channel?.send ? confirm : undefined);
+		if (prompt) {
+			const payload = { content: res.reply, components: []};
+			return interaction ? interaction.editReply(payload) : prompt.edit(payload);
 		}
 
 		if (interaction) {
-			return interaction.editReply(t `Successfully redeemed code: ${code}`);
+			return interaction.editReply(res.reply);
 		}
 
-		return {
-			success: true,
-			reply: t `Successfully redeemed code: ${code}`
-		};
+		return res;
 	})
 };
+
+module.exports.redeemForCommand = redeemForCommand;
+module.exports.confirmationPrompt = confirmationPrompt;

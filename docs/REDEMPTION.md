@@ -5,8 +5,7 @@
 Genshin code redemption uses the browser gift endpoint for both commands and
 automatic redemption, without DS or native-app headers. The configured language
 is sent as a short language code; `sLangKey` remains `en-us`, matching the
-observed gift-page requests. Existing account eligibility and code-cache
-behavior are preserved.
+observed gift-page requests.
 
 Public codes, event rewards, and manual redemptions share a per-account cooldown
 queue. Temporary request failures leave reward and manual codes pending for the
@@ -33,8 +32,18 @@ Gotify priority entries are ignored. If you use a cron allowlist, include
 `code-redeem` to enable automatic redemption and pending-code retries.
 Permanent codes can be submitted with `/redeem`.
 
-Already-redeemed and usage-limit notifications show the result without
-suggesting manual redemption.
+HoYoUtils stores successful redemptions and codes reported as already used in
+`data/cache.json`, separately for each game and character UID. Automatic
+redemptions skip codes in this history, including event rewards and pending
+retries. If you submit a recorded code with `/redeem`, Discord and Telegram
+ask before sending another request. The history starts recording after the
+upgrade. Older catalog entries cover several outcomes and remain available
+for catalog deduplication.
+
+When a redemption fails and the code could still be usable, the bot includes
+a code-prefilled link to the official redemption page where available. Sign
+in on that page and select the intended character or server before submitting.
+Expired, invalid, already-used and usage-limit results omit the link.
 
 Tears of Themis automatic and command redemption share its browser GET endpoint
 after looking up the linked character with the account's cookie. Its setup

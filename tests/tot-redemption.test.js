@@ -281,6 +281,53 @@ test("manual ToT temporary failures are retried by the automatic queue with shar
 	assert.deepEqual(await getPendingCodes(GAME_BIZ, harness.loggedIn), []);
 });
 
+test("Discord requires the original user's confirmation before resending a recorded ToT code", async t => {
+	const harness = await setupManual(t);
+	harness.replies.push(roleReply(), { body: { retcode: 0 } });
+	assert.equal((await redeemCommand.run({}, "tot", role.game_uid, code.code)).success, true);
+	assert.equal(harness.requests.length, 2);
+
+	const outputs = [];
+	let decision = "redeem-cancel";
+	const prompt = {
+		awaitMessageComponent: async ({ filter }) => {
+			assert.equal(harness.requests.length, 2);
+			assert.equal(filter({ user: { id: "other-user" } }), false);
+			const button = { user: { id: "requester" }, customId: decision, deferUpdate: async () => {} };
+			assert.equal(filter(button), true);
+			return button;
+		}
+	};
+	const context = { interaction: {
+		user: { id: "requester" },
+		deferReply: async () => {},
+		editReply: async payload => {
+			outputs.push(payload);
+			return prompt;
+		}
+	} };
+	await redeemCommand.run(context, "tot", role.game_uid, code.code.toLowerCase());
+	assert.match(outputs[0].content, /already recorded as redeemed/);
+	assert.deepEqual(outputs[1], { content: "Redemption cancelled.", components: []});
+	assert.equal(harness.requests.length, 2);
+	decision = "redeem-again";
+	harness.replies.push(roleReply(), { body: { retcode: -2017, message: "Already redeemed" } });
+	await redeemCommand.run(context, "tot", role.game_uid, code.code);
+	assert.equal(harness.requests.length, 4);
+	assert.deepEqual(outputs.at(-1), { content: "Failed to redeem code: Already redeemed", components: []});
+});
+
+test("manual ToT failures offer the official page with an encoded code and no other parameters", async t => {
+	const harness = await setupManual(t);
+	harness.replies.push(roleReply(), { body: { retcode: -2011, message: "Synthetic failure" } });
+	const result = await redeemCommand.run({}, "tot", role.game_uid, "A&+#");
+	assert.equal(result.success, false);
+	assert.match(result.reply, /Synthetic failure/);
+	const url = new URL(result.reply.match(/https:\/\/\S+/)[0]);
+	assert.equal(url.origin + url.pathname, "https://tot.hoyoverse.com/gift/");
+	assert.deepEqual([...url.searchParams], [["code", "A&+#"]]);
+});
+
 test("Telegram ToT account selection, code input and redemption use the real controller offline", async (t) => {
 	const harness = await setupManual(t);
 	// Use real conversation methods with simulated delivery/input, without polling Telegram.

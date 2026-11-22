@@ -24,6 +24,7 @@ const {
 	restoreShopPlanItems
 } = require("./mimo-shop-plan.js");
 const { canRestoreRedemption, redeemWithRefresh } = require("./redemption-request.js");
+const { appendRedemptionLink } = require("./redemption-notification.js");
 
 // Task status enum matching HoYoLab API
 const MimoTaskStatus = {
@@ -627,10 +628,15 @@ module.exports = class TravelingMimo {
 			app.Logger.info(tag, lottery ? t `(${account.uid}) Redeemed lottery code: ${code}` : t `(${account.uid}) Redeemed code: ${code}`);
 			return;
 		}
+		if (result.alreadyRedeemed) {
+			return;
+		}
 		if (result.loginExpired) {
 			results.codesObtained.push(code);
 		}
-		results.errors.push(lottery ? t `Failed to redeem lottery code ${code}: ${result.message}` : t `Failed to redeem code ${code}: ${result.message}`);
+		const reason = result.message || t("The redemption request failed.");
+		const message = lottery ? t `Failed to redeem lottery code ${code}: ${reason}` : t `Failed to redeem code ${code}: ${reason}`;
+		results.errors.push(appendRedemptionLink(message, account.platform, code, result.retcode));
 	}
 
 	async run (accountData) {

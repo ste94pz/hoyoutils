@@ -9,14 +9,18 @@ module.exports = class RedeemCode {
 		this.#instance = instance;
 	}
 
-	async redeemCode (accountData, code) {
-		const redemption = requestBrowserRedemption("starrail", accountData, code, this.#instance.config.url.redemption, { persist: true });
+	async redeemCode (accountData, code, options) {
+		const redemption = requestBrowserRedemption("starrail", accountData, code, this.#instance.config.url.redemption, { ...options, persist: true });
 		if (redemption.error) {
 			return { success: false, message: redemption.error };
 		}
 		const res = await redemption.request;
 
-		if (res.statusCode !== 200) {
+		if (res.alreadyRedeemed) {
+			return { success: false, alreadyRedeemed: true };
+		}
+
+		if (res.statusCode !== 200 || typeof res.body?.retcode !== "number") {
 			app.Logger.log(`${this.#instance.fullName}:RedeemCode`, {
 				message: t("Request threw non-200 status code"),
 				args: {

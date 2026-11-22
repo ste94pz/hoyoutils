@@ -2,7 +2,7 @@ const { normalizeCharacter } = require("./character-selection.js");
 const { t } = require("../localization/index.js");
 
 const { requestPassportRefresh } = require("./passport-request.js");
-const { canRestoreRedemption, redeemWithRefresh } = require("./redemption-request.js");
+const { canRestoreRedemption, redeemWithRefresh, REDEMPTION_GAME_BIZ, wasRedeemed } = require("./redemption-request.js");
 
 const DataCache = require("./cache.js");
 const CustomHoyoError = require("./error-messages.js");
@@ -522,7 +522,7 @@ module.exports = class HoyoLab {
 		return platforms;
 	}
 
-	static async redeemCode (game, uid, code) {
+	static async redeemCode (game, uid, code, { force = false } = {}) {
 		// eslint-disable-next-line object-curly-spacing
 		const accountData = HoyoLab.getActiveAccounts({ whitelist: game, uid });
 		if (accountData.length === 0) {
@@ -550,16 +550,23 @@ module.exports = class HoyoLab {
 			return { success: false, data: { reason: t("No linked Tears of Themis character found. Link your game character to this HoYoverse account first.") } };
 		}
 
-		const res = await redeemWithRefresh(account, code, () => platform.redeemCode(account, code));
+		if (!force && await wasRedeemed(REDEMPTION_GAME_BIZ[account.platform], account.uid, code)) {
+			return { success: false, alreadyRedeemed: true };
+		}
+		const res = await redeemWithRefresh(account, code, () => platform.redeemCode(account, code, { force }));
 		if (res.success) {
 			return { success: true };
+		}
+		if (res.alreadyRedeemed) {
+			return { success: false, alreadyRedeemed: true };
 		}
 		else {
 			return {
 				success: false,
 				data: {
 					code,
-					reason: res.message
+					reason: res.message || res.reason || t("The redemption request failed."),
+					retcode: res.retcode
 				}
 			};
 		}

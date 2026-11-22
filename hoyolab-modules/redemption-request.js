@@ -3,6 +3,7 @@ const { t } = require("../localization/index.js");
 const { notifyRedemption } = require("./redemption-notification.js");
 
 const queues = new Map();
+const codeRequests = new Map();
 const pendingWrites = new Map();
 const nextRequestAt = new Map();
 const TEMPORARY_REDEMPTION_ERRORS = new Set([-1048, -1071, -2016]);
@@ -32,6 +33,9 @@ const accountKey = (gameBiz, account) => {
 	return `${gameBiz}:${identity.region}:${identity.uid}`;
 };
 const pendingKey = (key) => `redemption:pending:${key}`;
+const redeemedKey = (gameBiz, uid, code) => `redemption:redeemed:${gameBiz}:${uid}:${code}`;
+const wasRedeemed = async (gameBiz, uid, code) => Boolean(gameBiz && uid
+	&& await app.Cache.get(redeemedKey(gameBiz, uid, String(code).toUpperCase())) === true);
 
 const getPendingCodes = async (gameBiz, account) => {
 	const codes = await app.Cache.get(pendingKey(accountKey(gameBiz, account)));
@@ -83,10 +87,28 @@ const loginKey = account => {
 
 const notifyExpiredLogin = (account, notificationKey) => notifyRedemption("failed", { account, notificationKey, loginExpired: true });
 
+const attemptRedemption = async redeem => {
+	try {
+		return await redeem();
+	}
+	catch {
+		// Transport errors can include authenticated request options.
+		const reason = t("Redemption request failed; will retry on the next run.");
+		return { success: false, reason, message: reason };
+	}
+};
+
 const redeemWithRefresh = async (account, code, redeem, { automatic = false, persist = true } = {}) => {
 	const key = loginKey(account);
 	const gameBiz = REDEMPTION_GAME_BIZ[account.platform];
 	const cookie = account.cookie;
+	if (automatic && await wasRedeemed(gameBiz, account.uid, code)) {
+		const pending = accountKey(gameBiz, account);
+		if (!queues.has(pending)) {
+			await updatePending(pending, String(code).toUpperCase(), false);
+		}
+		return { success: false, alreadyRedeemed: true };
+	}
 	if (automatic) {
 		const pause = await app.Cache.get(key);
 		// Legacy bare hashes have no retry deadline and are reconsidered on demand.
@@ -105,7 +127,7 @@ const redeemWithRefresh = async (account, code, redeem, { automatic = false, per
 	let result;
 	if (canRestoreRedemption(account)) {
 		if (await app.HoyoLab.refreshStoredCookies(cookie)) {
-			result = await redeem();
+			result = await attemptRedemption(redeem);
 		}
 		else {
 			if (persist && gameBiz) {
@@ -115,10 +137,10 @@ const redeemWithRefresh = async (account, code, redeem, { automatic = false, per
 		}
 	}
 	else {
-		result = await redeem();
+		result = await attemptRedemption(redeem);
 		if (!result.success && isRedemptionLoginExpired(result)
 			&& (account.cookie !== cookie || (cookie && await app.HoyoLab.refreshStoredCookies(cookie)))) {
-			result = await redeem();
+			result = await attemptRedemption(redeem);
 		}
 	}
 	if (result.success || !isRedemptionLoginExpired(result)) {
@@ -133,16 +155,24 @@ const redeemWithRefresh = async (account, code, redeem, { automatic = false, per
 };
 
 // Public codes, event rewards and manual redemptions share the same account cooldown.
-const redemptionRequest = async (options, { persist = false, profile = "HoYoLabDesktopWeb", queueAccount } = {}) => {
+const redemptionRequest = async (options, { persist = false, profile = "HoYoLabDesktopWeb", queueAccount, force = false } = {}) => {
 	const params = options.json ?? options.searchParams;
 	const payloadKey = options.json ? "json" : "searchParams";
 	const key = accountKey(params.game_biz, queueAccount ?? params);
 	const code = String(params.cdkey).toUpperCase();
+	const historyKey = redeemedKey(params.game_biz, params.uid, code);
 	const previous = queues.get(key) ?? Promise.resolve();
+	const sameCode = codeRequests.get(historyKey) ?? Promise.resolve();
 	const saved = persist ? updatePending(key, code, true) : Promise.resolve();
-	const request = Promise.allSettled([previous, saved]).then(async ([, savedResult]) => {
+	const waiting = Promise.allSettled([previous, sameCode]);
+	const request = Promise.allSettled([waiting, saved]).then(async ([, savedResult]) => {
 		if (savedResult.status === "rejected") {
 			throw savedResult.reason;
+		}
+
+		if (!force && await wasRedeemed(params.game_biz, params.uid, code)) {
+			await updatePending(key, code, false);
+			return { alreadyRedeemed: true };
 		}
 
 		let res;
@@ -169,18 +199,25 @@ const redemptionRequest = async (options, { persist = false, profile = "HoYoLabD
 			nextRequestAt.set(key, Date.now() + Math.max(REQUEST_INTERVAL, cooldown));
 		}
 
+		if (res.statusCode === 200 && [0, -2017].includes(res.body?.retcode)) {
+			await app.Cache.set({ key: historyKey, value: true });
+		}
 		if (!isTemporaryFailure(res)) {
 			await updatePending(key, code, false);
 		}
 		return res;
 	});
 	queues.set(key, request);
+	codeRequests.set(historyKey, request);
 	try {
 		return await request;
 	}
 	finally {
 		if (queues.get(key) === request) {
 			queues.delete(key);
+		}
+		if (codeRequests.get(historyKey) === request) {
+			codeRequests.delete(historyKey);
 		}
 	}
 };
@@ -198,6 +235,7 @@ const waitForQueue = async (gameBiz, account) => {
 
 module.exports = redemptionRequest;
 module.exports.getPendingCodes = getPendingCodes;
+module.exports.wasRedeemed = wasRedeemed;
 module.exports.waitForQueue = waitForQueue;
 module.exports.savePendingCode = savePendingCode;
 module.exports.FINAL_REDEMPTION_ERRORS = FINAL_REDEMPTION_ERRORS;

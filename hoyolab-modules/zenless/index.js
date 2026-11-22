@@ -181,9 +181,9 @@ module.exports = class ZenlessZoneZero extends require("../template.js") {
 		return await rn.notes(accountData);
 	}
 
-	async redeemCode (accountData, code) {
+	async redeemCode (accountData, code, options) {
 		const rc = new RedeemCode(this);
-		return await rc.redeemCode(accountData, code);
+		return await rc.redeemCode(accountData, code, options);
 	}
 
 	async mimo (accountData) {

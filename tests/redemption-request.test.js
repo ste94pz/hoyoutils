@@ -226,11 +226,36 @@ for (const [retcode, message, kept] of [
 		await h.request(options("REWARD"), { persist: true });
 		assert.equal(h.calls.length, 1);
 		assert.equal((await h.request.getPendingCodes("nap_global", account)).length, kept ? 1 : 0);
+		assert.equal(await h.request.wasRedeemed("nap_global", account.uid, "reward"), retcode === 0 || retcode === -2017);
 	});
 }
 
+test("concurrent requests and pending retries share persistent history scoped to game and character", async () => {
+	const h = harness();
+	const [first, duplicate] = await Promise.all([
+		h.request(options("SAME"), { persist: true }),
+		h.request(options("same"), { persist: true, queueAccount: { ...account, uid: "different-queue" } })
+	]);
+	assert.equal(first.body.retcode, 0);
+	assert.equal(duplicate.alreadyRedeemed, true);
+	assert.equal(h.calls.length, 1);
+
+	const restarted = harness(h.store);
+	await restarted.request.savePendingCode("nap_global", account, "same");
+	const cron = restarted.load("crons/code-redeem/utils.js");
+	const result = await cron.checkAndRedeem({});
+	assert.equal(result.success.length + result.failed.length, 0);
+	assert.equal((await restarted.request.getPendingCodes("nap_global", account)).length, 0);
+	assert.equal(restarted.calls.length, 0);
+
+	await restarted.request(options("same", { uid: "456" }));
+	await restarted.request(options("same", { game_biz: "hkrpg_global" }));
+	await restarted.request(options("same"), { force: true });
+	assert.equal(restarted.calls.length, 3);
+});
+
 for (const game of ["genshin", "starrail", "nap", "tot"]) {
-	for (const retcode of [-2006, -2017, -2011, undefined]) {
+	for (const retcode of [-2001, -2003, -2006, -2017, -2011, undefined]) {
 		test(`${game}: redemption notification manual link for retcode ${retcode}`, () => {
 			const h = harness();
 			const { buildMessage } = h.load("hoyolab-modules/redemption-notification.js");
@@ -244,8 +269,9 @@ for (const game of ["genshin", "starrail", "nap", "tot"]) {
 			for (const text of [message.telegram, message.embed.description]) {
 				assert.ok(text.includes(reason));
 				assert.ok(text.includes("REWARD"));
-				assert.equal(text.includes("Manually Redeem Here"), ![-2006, -2017].includes(retcode));
-				assert.equal(text.includes("https://"), ![-2006, -2017].includes(retcode));
+				const hasLink = ![-2001, -2003, -2006, -2017].includes(retcode);
+				assert.equal(text.includes("Manually Redeem Here"), hasLink);
+				assert.equal(text.includes("https://"), hasLink);
 			}
 		});
 	}

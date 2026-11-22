@@ -1,13 +1,25 @@
 const { t } = require("../localization/index.js");
+const { URL } = require("node:url");
 
 const REDEMPTION_LINKS = {
 	genshin: "https://genshin.hoyoverse.com/en/gift",
 	starrail: "https://hsr.hoyoverse.com/gift",
 	nap: "https://zenless.hoyoverse.com/redemption",
+	zenless: "https://zenless.hoyoverse.com/redemption",
 	tot: "https://tot.hoyoverse.com/gift/"
 };
 const notifications = new Map();
-const NO_MANUAL_LINK_ERRORS = new Set([-2006, -2017]);
+const CODE_ALREADY_USED_ERRORS = new Set([-2006, -2017]);
+
+const appendRedemptionLink = (message, game, code, retcode, label = t("Manually Redeem Here")) => {
+	const page = Object.hasOwn(REDEMPTION_LINKS, game) && REDEMPTION_LINKS[game];
+	if (!page || !code || retcode === -2001 || retcode === -2003 || CODE_ALREADY_USED_ERRORS.has(retcode)) {
+		return message;
+	}
+	const url = new URL(page);
+	url.searchParams.set("code", code);
+	return `${message}\n${label}: ${url}`;
+};
 
 const buildMessage = (status, data) => {
 	const { code, loginExpired, retcode } = data;
@@ -35,22 +47,21 @@ const buildMessage = (status, data) => {
 			throw new app.Error({ message: t("Unknown code redeem status received."), args: { status } });
 	}
 
-	const lines = [`\n${title}`];
+	let description = `\n${title}`;
 	if (detail !== undefined) {
-		lines.push(`\n${detail}`);
+		description += `\n${detail}`;
 	}
 	if (code) {
-		lines.push(t `\nCode: ${code.code}`);
-		const link = REDEMPTION_LINKS[data.gameKey ?? data.platform ?? account.platform];
-		if (link && status !== "success" && !NO_MANUAL_LINK_ERRORS.has(retcode)) {
-			const label = status === "manual" ? t("Redeem Online") : t("Manually Redeem Here");
-			lines.push(`\n${label}: ${link}?code=${code.code}`);
+		description += t `\nCode: ${code.code}`;
+		if (status !== "success") {
+			const game = data.platform ?? account.platform ?? data.gameKey;
+			const label = status === "manual" ? t("Redeem Online") : undefined;
+			description = appendRedemptionLink(description, game, code.code, retcode, label);
 		}
 		if (status !== "failed" && Array.isArray(code.rewards) && code.rewards.length > 0) {
-			lines.push(t `\nRewards: ${code.rewards.join(", ")}`);
+			description += t `\nRewards: ${code.rewards.join(", ")}`;
 		}
 	}
-	const description = lines.join("");
 	return {
 		telegram: `[${gameName}]${accountLine ? ` ${accountLine}` : ""}${description}`,
 		embed: {
@@ -87,7 +98,7 @@ const sendMessage = async (status, data) => {
 			else {
 				const options = { notificationType: loginExpired ? "cookie" : "codeRedeem" };
 				if (status === "failed") {
-					options.content = NO_MANUAL_LINK_ERRORS.has(retcode) ? null : platform.createUserMention(account.discord);
+					options.content = CODE_ALREADY_USED_ERRORS.has(retcode) ? null : platform.createUserMention(account.discord);
 				}
 				await platform.send(message.embed, options);
 			}
@@ -120,4 +131,4 @@ const notifyRedemption = (status, data) => {
 	return notification;
 };
 
-module.exports = { buildMessage, notifyRedemption };
+module.exports = { appendRedemptionLink, buildMessage, notifyRedemption };

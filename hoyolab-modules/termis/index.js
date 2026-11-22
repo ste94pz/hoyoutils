@@ -98,8 +98,8 @@ module.exports = class TearsOfThemis extends require("../template.js") {
 	get logo () { return this.#logo; }
 	get color () { return this.#color; }
 
-	async redeemCode (accountData, code) {
-		const result = await redeemCode(accountData, code);
+	async redeemCode (accountData, code, options) {
+		const result = await redeemCode(accountData, code, options);
 		return result.success ? { success: true } : { ...result, message: result.reason };
 	}
 
