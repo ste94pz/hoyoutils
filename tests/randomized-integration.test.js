@@ -8,7 +8,7 @@ const { createRequire } = require("node:module");
 const JSON5 = require("json5");
 const schedulerModule = require("../crons/randomized-scheduler.js");
 
-const initialize = (crons, definitions = {}) => {
+const initialize = (crons, definitions = {}, internet = require("../object/internet-connection.js")) => {
 	const fixed = [];
 	const context = {
 		module: { exports: {} },
@@ -30,7 +30,10 @@ const initialize = (crons, definitions = {}) => {
 						}
 					}
 
-					start () { this.starts = (this.starts ?? 0) + 1; }
+					start () {
+						this.starts = (this.starts ?? 0) + 1;
+						this.running = true;
+					}
 				} };
 			}
 			if (name === "../config.js") {
@@ -38,6 +41,9 @@ const initialize = (crons, definitions = {}) => {
 			}
 			if (name === "./randomized-scheduler.js") {
 				return schedulerModule;
+			}
+			if (name === "../object/internet-connection.js") {
+				return internet;
 			}
 			if (definitions[name]) {
 				return definitions[name];
@@ -48,6 +54,29 @@ const initialize = (crons, definitions = {}) => {
 	vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../crons/index.js"), "utf8"), context);
 	return { jobs: context.module.exports.initCrons(), fixed };
 };
+
+test("fixed cron ticks during one outage resume as a single run", async () => {
+	let resolve;
+	const promise = new Promise(done => {
+		resolve = done;
+	});
+	let runs = 0;
+	const result = initialize({ whitelist: ["stamina"]}, {
+		"./stamina/index.js": {
+			name: "stamina",
+			expression: "* * * * *",
+			code: () => ++runs
+		}
+	}, { waitForRecovery: () => promise });
+	const [job] = result.fixed;
+	const first = job.code();
+	job.code();
+	job.code();
+	assert.equal(runs, 0);
+	resolve();
+	await first;
+	assert.equal(runs, 1);
+});
 
 test("legacy strings and cron mode preserve fixed definitions and overrides", () => {
 	for (const checkIn of ["0 0 1 * * *", { mode: "cron", expression: "0 0 1 * * *" }]) {

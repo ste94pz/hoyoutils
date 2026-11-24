@@ -1,5 +1,6 @@
 const { t } = require("../../localization/index.js");
 const redactHttp = require("../../object/redact-http.js");
+const internet = require("../../object/internet-connection.js");
 
 const definition = {
 	name: "Global",
@@ -15,7 +16,10 @@ const definition = {
 			http2: true,
 			retry: {
 				limit: retryAttempts,
-				calculateDelay: ({ computedValue }) => (computedValue === 0 ? 0 : retryDelayMs)
+				calculateDelay: async ({ computedValue, error }) => {
+					const offline = await internet.checkFailure(error);
+					return offline || computedValue === 0 ? 0 : retryDelayMs;
+				}
 			},
 			timeout: {
 				request: requestTimeoutMs
@@ -26,9 +30,10 @@ const definition = {
 				"User-Agent": app.Config.get("userAgent")
 			},
 			hooks: {
+				beforeRequest: [internet.beforeRequest],
 				beforeError: [
 					async (err) => {
-						if (!err) {
+						if (!err || err.code === internet.OFFLINE) {
 							return err;
 						}
 

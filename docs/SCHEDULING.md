@@ -29,6 +29,17 @@ Server-requested redemption cooldowns remain a lower bound. Mimo/Hilichurl
 rate-limit retry delays, Telegram polling, Diary, and the separate Google Apps
 Script implementation are not controlled by these scheduling options.
 
+After a transport error from HoYoLAB, HoYoverse, Telegram, or the public code
+feed, HoYoUtils checks connectivity using TLS handshakes to HoYoLAB and Telegram.
+These probes send no application data. If both fail, the process shares one
+connectivity check every 30 seconds until either host is reachable. Telegram
+polling and due primary jobs then resume. Multiple ticks of a fixed job during
+an outage collapse into one run. Randomized daily jobs can resume only while
+their window is open. Mimo restock triggers retain their fixed slots.
+Jobs already started follow their existing error handling and retry rules at
+the job level. A failed send or other write is never queued for replay by the
+connectivity check. HTTP responses such as 429 keep their own backoff.
+
 ```json5
 crons: {
     stamina: { mode: 'cron', expression: '0 */30 * * * *' },

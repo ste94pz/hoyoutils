@@ -1,4 +1,5 @@
 const { CronTime } = require("cron");
+const internet = require("../object/internet-connection.js");
 
 const MAX_TIMEOUT = 2147483647;
 const MAX_DATE = 8640000000000000;
@@ -196,6 +197,18 @@ class RandomizedScheduler {
 		this.running = true;
 		try {
 			const daily = this.options.mode === "daily-window";
+			if (!daily || dailyDue(this.options, this.state, this.now())) {
+				const recovery = internet.waitForRecovery();
+				if (recovery) {
+					await recovery;
+					if (this.stopped) {
+						return;
+					}
+					if (daily && this.now() >= this.state.windowEndAt) {
+						this.state.nextRunAt = null;
+					}
+				}
+			}
 			const today = localDate(this.now());
 			if (!daily || dailyDue(this.options, this.state, this.now())) {
 				if (daily) {

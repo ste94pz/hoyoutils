@@ -75,8 +75,8 @@ test("contexts retain Global transport, configured retry, timeout and logging ho
 		assert.equal(transport.throwHttpErrors, false);
 		assert.equal(transport.timeout.request, 1234);
 		assert.equal(transport.retry.limit, 2);
-		assert.equal(transport.retry.calculateDelay({ computedValue: 0 }), 0);
-		assert.equal(transport.retry.calculateDelay({ computedValue: 100 }), 17);
+		assert.equal(await transport.retry.calculateDelay({ computedValue: 0 }), 0);
+		assert.equal(await transport.retry.calculateDelay({ computedValue: 100 }), 17);
 		assert.equal(transport.beforeError.length, 1);
 	}
 	const error = new Error("Synthetic transport error");

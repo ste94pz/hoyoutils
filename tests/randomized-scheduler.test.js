@@ -1,6 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { RandomizedScheduler, validate, parseDuration, sampleDelay, localDate, windowFor, plan, MAX_TIMEOUT } = require("../crons/randomized-scheduler.js");
+const internet = require("../object/internet-connection.js");
 
 const interval = { mode: "interval", min: "30m", max: "1h" };
 const daily = { mode: "daily-window", start: "00:30", end: "02:00" };
@@ -34,6 +35,24 @@ const harness = (options, timestamp, previous) => {
 			time = value;
 		} };
 };
+
+test("waiting for connectivity preserves the daily attempt until its window expires", async t => {
+	const h = harness(daily, at(0, 15));
+	await h.scheduler.start();
+	h.time(h.stored().nextRunAt);
+	let resolve;
+	const recovery = new Promise(done => {
+		resolve = done;
+	});
+	t.mock.method(internet, "waitForRecovery", () => recovery);
+	const pending = h.scheduler.tick();
+	assert.equal(h.stored().lastAttemptDate, undefined);
+	h.time(at(2, 1));
+	resolve();
+	await pending;
+	assert.deepEqual(h.calls, []);
+	assert.ok(h.stored().nextRunAt >= at(0, 30, 6));
+});
 
 test("configuration validates bounds, cron mode and legacy jitter", () => {
 	validate("test", interval);

@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const Telegram = require("../platforms/telegram.js");
 const Platform = require("../platforms/template.js");
+const internet = require("../object/internet-connection.js");
 
 const harness = t => {
 	const previousApp = globalThis.app;
@@ -69,6 +70,26 @@ test("startup and concurrent polls share one request and schedule only after com
 		throwHttpErrors: false,
 		json: { offset: 1, allowed_updates: ["message", "callback_query"]}
 	});
+});
+
+test("one Telegram poll waits for connectivity and resumes at the saved offset", async t => {
+	const h = harness(t);
+	await h.telegram.connect();
+	h.telegram.lastUpdatedId = 41;
+	let resolve;
+	const recovery = new Promise(done => {
+		resolve = done;
+	});
+	t.mock.method(internet, "waitForRecovery", () => recovery);
+	const pending = h.telegram.connect();
+	assert.equal(h.telegram.connect(), pending);
+	assert.equal(h.requests.length, 1);
+	assert.equal(h.pending().length, 0);
+	resolve();
+	await pending;
+	assert.equal(h.requests.length, 2);
+	assert.equal(h.requests[1].json.offset, 42);
+	assert.equal(h.pending()[0].delay, 5000);
 });
 
 test("server and transport errors are handled, back off to a minute and reset on recovery", async t => {

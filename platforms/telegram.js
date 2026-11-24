@@ -1,6 +1,7 @@
 const { t } = require("../localization/index.js");
 const { randomUUID } = require("node:crypto");
 const { confirmationPrompt, redeemForCommand } = require("../commands/redeem/index.js");
+const internet = require("../object/internet-connection.js");
 
 module.exports = class Telegram extends require("./template.js") {
 	lastUpdatedId = 0;
@@ -58,6 +59,13 @@ module.exports = class Telegram extends require("./template.js") {
 	}
 
 	async #poll () {
+		const recovery = internet.waitForRecovery();
+		if (recovery) {
+			await recovery;
+			if (this.#destroyed) {
+				return;
+			}
+		}
 		try {
 			await this.#getUpdates();
 			this.#pollFailures = 0;

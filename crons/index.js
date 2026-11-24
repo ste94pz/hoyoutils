@@ -2,6 +2,7 @@ const { t } = require("../localization/index.js");
 
 const { CronJob } = require("cron");
 const { RandomizedScheduler, validate } = require("./randomized-scheduler.js");
+const internet = require("../object/internet-connection.js");
 
 const CheckIn = require("./check-in/index.js");
 const CodeRedeem = require("./code-redeem/index.js");
@@ -41,6 +42,27 @@ const FixedScheduleCrons = [
 	"weeklies-reminder"
 ];
 
+const scheduleCron = (name, expression, code, timeZone) => {
+	let deferred = false;
+	const job = new CronJob(expression, () => {
+		if (deferred) {
+			return;
+		}
+		const recovery = internet.waitForRecovery();
+		if (!recovery) {
+			return code();
+		}
+		deferred = true;
+		return recovery.then(() => job.running && code()).catch(() => {
+			app.Logger.error("Scheduler", t `${name}: deferred job failed`);
+		}).finally(() => {
+			deferred = false;
+		});
+	}, null, false, timeZone);
+	job.start();
+	return job;
+};
+
 const initCrons = () => {
 	const { blacklist = [], whitelist = []} = config.crons;
 	if (blacklist.length > 0 && whitelist.length > 0) {
@@ -72,8 +94,7 @@ const initCrons = () => {
 	const crons = [];
 	for (const { definition, name, options } of selected) {
 		if (!options) {
-			const job = new CronJob(definition.expression, () => definition.code(), null, false, definition.timeZone);
-			job.start();
+			const job = scheduleCron(name, definition.expression, () => definition.code(), definition.timeZone);
 			crons.push({ name, job });
 			continue;
 		}
@@ -92,8 +113,7 @@ const initCrons = () => {
 
 		let job;
 		if (options.mode === "cron") {
-			job = new CronJob(options.expression, () => cron.code(cron), null, false, definition.timeZone);
-			job.start();
+			job = scheduleCron(name, options.expression, () => cron.code(cron), definition.timeZone);
 		}
 		else {
 			job = new RandomizedScheduler({
