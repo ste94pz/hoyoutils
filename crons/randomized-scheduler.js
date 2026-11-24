@@ -75,28 +75,36 @@ const sampleDelay = (options, random) => {
 	return min + (parseDuration(options.max) - min) * random();
 };
 
-const localDate = (timestamp) => {
+const localDate = (timestamp, utc = false) => {
 	const date = new Date(timestamp);
+	if (utc) {
+		return date.toISOString().slice(0, 10);
+	}
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 
-const windowFor = (timestamp, options, offset = 0) => {
+const windowFor = (timestamp, options, offset = 0, utc = false) => {
 	const date = new Date(timestamp);
 	const at = (time, dayOffset = 0) => {
 		const [hour, minute] = time.split(":").map(Number);
+		if (utc) {
+			return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset + dayOffset, hour, minute);
+		}
 		return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset + dayOffset, hour, minute).getTime();
 	};
 	return { start: at(options.start), end: at(options.end, options.end < options.start ? 1 : 0) };
 };
 
 // Overnight choices due before midnight remain eligible until their window closes.
-const dailyDue = (options, state, now) => state.nextRunAt !== null && state.nextRunAt <= now
-	&& state.lastAttemptDate !== localDate(now)
+const dailyDue = (options, state, now, utc) => state.nextRunAt !== null && state.nextRunAt <= now
+	&& (!utc || now < state.windowEndAt)
+	&& state.lastAttemptDate !== localDate(now, utc)
 	&& state.lastWindowDate !== (state.windowDate || state.date)
-	&& (state.date === localDate(now) || (options.end < options.start && now < state.windowEndAt));
+	&& (state.date === localDate(now, utc) || (options.end < options.start && now < state.windowEndAt));
 
-const plan = (options, previous, now, random) => {
-	const signature = JSON.stringify(options);
+const plan = (options, previous, now, random, utcWeekday) => {
+	const utc = utcWeekday !== undefined;
+	const signature = JSON.stringify(utc ? { options, utcWeekday } : options);
 	const state = { ...previous, signature, mode: options.mode };
 	const validChoice = previous?.signature === signature && Number.isFinite(previous.nextRunAt);
 	if (options.mode === "interval") {
@@ -106,11 +114,11 @@ const plan = (options, previous, now, random) => {
 		return state;
 	}
 
-	const today = localDate(now);
-	if (validChoice && previous.date === localDate(previous.nextRunAt)
+	const today = localDate(now, utc);
+	if (validChoice && previous.date === localDate(previous.nextRunAt, utc)
 		&& previous.lastWindowDate !== (previous.windowDate || previous.date)
 		&& ((previous.nextRunAt > now && previous.date >= today && previous.date !== previous.lastAttemptDate)
-			|| dailyDue(options, previous, now))) {
+			|| dailyDue(options, previous, now, utc))) {
 		return state;
 	}
 	let offset = options.end < options.start ? -1 : 0;
@@ -118,31 +126,39 @@ const plan = (options, previous, now, random) => {
 	let start;
 	// Advance by calendar days, retaining both window identity and actual attempt date.
 	for (;;) {
-		window = windowFor(now, options, offset++);
+		window = windowFor(now, options, offset++, utc);
+		if (utc && new Date(window.start).getUTCDay() !== utcWeekday) {
+			continue;
+		}
 		start = Math.max(now, window.start);
 		if (state.lastAttemptDate) {
-			const nextDay = new Date(`${state.lastAttemptDate}T00:00:00`);
-			nextDay.setDate(nextDay.getDate() + 1);
+			const nextDay = new Date(`${state.lastAttemptDate}T00:00:00${utc ? "Z" : ""}`);
+			if (utc) {
+				nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+			}
+			else {
+				nextDay.setDate(nextDay.getDate() + 1);
+			}
 			start = Math.max(start, nextDay.getTime());
 		}
-		if (window.end > start && localDate(window.start) > (state.lastWindowDate || "")) {
+		if (window.end > start && localDate(window.start, utc) > (state.lastWindowDate || "")) {
 			break;
 		}
 	}
-	state.windowDate = localDate(window.start);
+	state.windowDate = localDate(window.start, utc);
 	state.windowEndAt = window.end;
-	state.nextRunAt = Math.floor(start + (window.end - start) * random());
-	state.date = localDate(state.nextRunAt);
+	state.nextRunAt = start + Math.floor((window.end - start) * random());
+	state.date = localDate(state.nextRunAt, utc);
 	return state;
 };
 
 class RandomizedScheduler {
-	constructor ({ name, gameName, options, code, cache, logger, now = Date.now, random = Math.random,
+	constructor ({ name, gameName, options, utcWeekday, code, cache, logger, now = Date.now, random = Math.random,
 		setTimer = setTimeout, clearTimer = clearTimeout }) {
-		Object.assign(this, { options, code, cache, logger, now, random, setTimer, clearTimer });
+		Object.assign(this, { options, utcWeekday, code, cache, logger, now, random, setTimer, clearTimer });
 		this.name = gameName ? `${name}:${gameName}` : name;
 		this.key = `scheduler:${this.name}`;
-		this.legacyKey = gameName && options.mode === "daily-window" ? `scheduler:${name}` : null;
+		this.legacyKey = gameName && options.mode === "daily-window" && utcWeekday === undefined ? `scheduler:${name}` : null;
 		this.running = false;
 		this.stopped = true;
 	}
@@ -165,7 +181,7 @@ class RandomizedScheduler {
 				// The old job covered all games. Keep its attempt limits and sample a new time.
 				previous = { lastAttemptDate: legacy?.lastAttemptDate, lastWindowDate: legacy?.lastWindowDate };
 			}
-			this.state = plan(this.options, previous, this.now(), this.random);
+			this.state = plan(this.options, previous, this.now(), this.random, this.utcWeekday);
 			await this.save();
 			this.arm();
 		}
@@ -205,7 +221,8 @@ class RandomizedScheduler {
 		this.running = true;
 		try {
 			const daily = this.options.mode === "daily-window";
-			if (!daily || dailyDue(this.options, this.state, this.now())) {
+			const utc = this.utcWeekday !== undefined;
+			if (!daily || dailyDue(this.options, this.state, this.now(), utc)) {
 				const recovery = internet.waitForRecovery();
 				if (recovery) {
 					await recovery;
@@ -217,10 +234,10 @@ class RandomizedScheduler {
 					}
 				}
 			}
-			const today = localDate(this.now());
-			if (!daily || dailyDue(this.options, this.state, this.now())) {
+			const now = this.now();
+			if (!daily || dailyDue(this.options, this.state, now, utc)) {
 				if (daily) {
-					this.state.lastAttemptDate = today;
+					this.state.lastAttemptDate = localDate(now, utc);
 					this.state.lastWindowDate = this.state.windowDate || this.state.date;
 					this.state.completedAt = null;
 					this.state.succeeded = null;
@@ -229,8 +246,10 @@ class RandomizedScheduler {
 				this.state.nextRunAt = null;
 				await this.save();
 				try {
-					await this.code();
-					this.state.succeeded = true;
+					if (!utc || this.now() < this.state.windowEndAt) {
+						await this.code();
+						this.state.succeeded = true;
+					}
 				}
 				catch (e) {
 					this.state.succeeded = false;
@@ -238,7 +257,7 @@ class RandomizedScheduler {
 				}
 				this.state.completedAt = this.now();
 			}
-			this.state = plan(this.options, this.state, this.now(), this.random);
+			this.state = plan(this.options, this.state, this.now(), this.random, this.utcWeekday);
 			await this.save();
 			this.arm();
 		}

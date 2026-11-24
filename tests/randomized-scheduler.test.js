@@ -8,7 +8,7 @@ const daily = { mode: "daily-window", start: "00:30", end: "02:00" };
 const at = (hour, minute = 0, day = 5) => new Date(2026, 8, day, hour, minute).getTime();
 const middle = () => 0.5;
 
-const harness = (options, timestamp, previous) => {
+const harness = (options, timestamp, previous, utcWeekday) => {
 	let time = timestamp;
 	let stored = previous;
 	const timers = [];
@@ -16,6 +16,7 @@ const harness = (options, timestamp, previous) => {
 	const scheduler = new RandomizedScheduler({
 		name: "test",
 		options,
+		utcWeekday,
 		now: () => time,
 		random: middle,
 		cache: {
@@ -430,4 +431,64 @@ test("compound durations sum all components and preserve interval limits", () =>
 	validate("test", { mode: "interval", min: "1h30m", max: "90m" });
 	assert.throws(() => validate("test", { mode: "interval", min: "1h30m", max: "1h29m" }), /max must be >= min/);
 	assert.throws(() => validate("test", { ...interval, min: "4m59s999ms" }), /at least 5 minutes/);
+});
+
+const restockWindow = { mode: "daily-window", start: "11:00", end: "16:00" };
+const utcNovember = (day, hour, minute = 0) => Date.UTC(2026, 10, day, hour, minute);
+
+test("weekly restock uses its UTC weekday and samples strictly before midnight UTC+8", () => {
+	const monday = utcNovember(23, 10);
+	assert.equal(plan(restockWindow, undefined, monday, () => 0, 1).nextRunAt, utcNovember(23, 11));
+	assert.equal(plan(restockWindow, undefined, monday, () => 1 - Number.EPSILON, 1).nextRunAt,
+		utcNovember(23, 16) - 1);
+	assert.equal(plan(restockWindow, undefined, monday, middle, 3).nextRunAt, utcNovember(25, 13, 30));
+	assert.equal(plan(restockWindow, undefined, utcNovember(23, 14), middle, 1).nextRunAt,
+		utcNovember(23, 15));
+});
+
+test("weekly restock resumes a saved choice within the window and runs only once per week", async () => {
+	const first = harness(restockWindow, utcNovember(23, 10), undefined, 1);
+	await first.scheduler.start();
+	assert.equal(first.stored().nextRunAt, utcNovember(23, 13, 30));
+
+	const restarted = harness(restockWindow, utcNovember(23, 14), first.stored(), 1);
+	await restarted.scheduler.start();
+	assert.equal(restarted.stored().nextRunAt, first.stored().nextRunAt);
+	await restarted.scheduler.tick();
+	assert.deepEqual(restarted.calls, [utcNovember(23, 14)]);
+	assert.equal(restarted.stored().nextRunAt, utcNovember(30, 13, 30));
+
+	const afterAttempt = harness(restockWindow, utcNovember(23, 15), restarted.stored(), 1);
+	await afterAttempt.scheduler.start();
+	assert.equal(afterAttempt.stored().nextRunAt, utcNovember(30, 13, 30));
+	await afterAttempt.scheduler.tick();
+	assert.deepEqual(afterAttempt.calls, []);
+});
+
+test("weekly restock skips expired windows after suspension, restart and connectivity recovery", async t => {
+	const before = harness(restockWindow, utcNovember(25, 10), undefined, 3);
+	await before.scheduler.start();
+	const restarted = harness(restockWindow, utcNovember(25, 16), before.stored(), 3);
+	await restarted.scheduler.start();
+	assert.equal(restarted.stored().nextRunAt, Date.UTC(2026, 11, 2, 13, 30));
+
+	const suspended = harness(restockWindow, utcNovember(25, 10), undefined, 3);
+	await suspended.scheduler.start();
+	suspended.time(utcNovember(25, 16));
+	await suspended.scheduler.tick();
+	assert.deepEqual(suspended.calls, []);
+	assert.equal(suspended.stored().nextRunAt, restarted.stored().nextRunAt);
+
+	let resolve;
+	const recovery = new Promise(done => {
+		resolve = done;
+	});
+	t.mock.method(internet, "waitForRecovery", () => recovery);
+	before.time(before.stored().nextRunAt);
+	const pending = before.scheduler.tick();
+	before.time(utcNovember(25, 16));
+	resolve();
+	await pending;
+	assert.deepEqual(before.calls, []);
+	assert.equal(before.stored().nextRunAt, restarted.stored().nextRunAt);
 });

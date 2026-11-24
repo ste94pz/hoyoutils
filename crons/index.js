@@ -104,11 +104,17 @@ const initCrons = (activeGames = []) => {
 			code: definition.code
 		};
 
-		const additionalJobs = (definition.additionalSchedules || []).map(schedule => {
-			const additionalJob = new CronJob(schedule.expression, () => cron.code({ ...cron, ...schedule }), null, false, schedule.timeZone);
-			additionalJob.start();
-			return additionalJob;
-		});
+		const additionalJobs = (definition.additionalSchedules || [])
+			.filter(schedule => configuredGames.includes(schedule.gameName))
+			.map(schedule => new RandomizedScheduler({
+				name: schedule.name,
+				gameName: schedule.gameName,
+				options: schedule.options,
+				utcWeekday: schedule.utcWeekday,
+				code: () => cron.code({ ...cron, gameName: schedule.gameName, restock: true }),
+				cache: app.Cache,
+				logger: app.Logger
+			}));
 
 		if (options.mode === "cron") {
 			const job = scheduleCron(name, options.expression, () => cron.code(cron), definition.timeZone);

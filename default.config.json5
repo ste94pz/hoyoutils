@@ -62,7 +62,7 @@
         dailiesReminderTimeZone: null, // Optional IANA timezone, e.g. 'America/New_York'; null uses game server time
         expedition: { mode: 'cron', expression: '0 */30 * * * *' },
         mimo: { mode: 'cron', expression: '0 0 */6 * * *' },
-        mimoRestock: true, // Also run at 19:00 and 19:01 UTC+8 on Monday (Star Rail) / Wednesday (ZZZ).
+        mimoRestock: true, // One extra run between 19:00 and midnight UTC+8 on Monday (Star Rail) / Wednesday (ZZZ).
         mimoJitter: 0, // Random delay in seconds before running Mimo (0-N). Helps avoid rate limits at reset time.
         hilichurl: { mode: 'cron', expression: '0 0 11 * * *' }, // 11:00 AM local time (adjust for your timezone if event resets at a different time)
         hilichurlJitter: 0, // Random delay in seconds before running Hilichurl Workshop (0-N).

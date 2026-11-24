@@ -5,21 +5,22 @@ const config = require("../../config.js");
 
 // Genshin uses a different API structure (/qiuqiu/) and is not supported yet.
 const supportedGames = ["starrail", "nap"];
+const restockWindow = { mode: "daily-window", start: "11:00", end: "16:00" };
 
 module.exports = {
 	name: "mimo",
 	expression: "0 0 */6 * * *",
 	additionalSchedules: config.crons?.mimoRestock !== false
 		? [
-			{ expression: "1 0,1 11 * * 1", timeZone: "UTC", gameName: "starrail" },
-			{ expression: "1 0,1 11 * * 3", timeZone: "UTC", gameName: "nap" }
+			{ name: "mimoRestock", options: restockWindow, utcWeekday: 1, gameName: "starrail" },
+			{ name: "mimoRestock", options: restockWindow, utcWeekday: 3, gameName: "nap" }
 		]
 		: [],
 	description: t("This will run the Traveling Mimo automation for supported games (Star Rail, ZZZ) - completing tasks, claiming rewards, and exchanging for premium currency."),
 	gamePlatforms: games => supportedGames.filter(game => games.includes(game)),
 	code: (async function mimo (options = {}) {
 		const jitterSeconds = config.crons?.mimoJitter ?? 0;
-		if (jitterSeconds > 0) {
+		if (!options.restock && jitterSeconds > 0) {
 			const jitterMs = Math.floor(Math.random() * jitterSeconds * 1000);
 			app.Logger.info("Cron:Mimo", t `Applying ${(jitterMs / 1000).toFixed(1)}s jitter before starting...`);
 			await sleep(jitterMs);

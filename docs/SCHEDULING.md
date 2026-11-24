@@ -38,9 +38,9 @@ After a transport error from HoYoLAB, HoYoverse, Telegram, or the public code
 feed, HoYoUtils checks connectivity using TLS handshakes to HoYoLAB and Telegram.
 These probes send no application data. If both fail, the process shares one
 connectivity check every 30 seconds until either host is reachable. Telegram
-polling and due primary jobs then resume. Multiple ticks of a fixed job during
+polling and due jobs then resume. Multiple ticks of a fixed job during
 an outage collapse into one run. Randomized daily jobs can resume only while
-their window is open. Mimo restock triggers retain their fixed slots.
+their window is open. This also applies to the weekly Mimo restock runs.
 Jobs already started follow their existing error handling and retry rules at
 the job level. A failed send or other write is never queued for replay by the
 connectivity check. HTTP responses such as 429 keep their own backoff.
@@ -82,9 +82,13 @@ Schedules and daily attempt markers persist in `data/cache.json`. Keep this file
 across restarts and run only one application process per cache; deleting it
 resets these protections. Failed daily attempts wait for the next day. Disable
 `mimoJitter`/`hilichurlJitter` (set to `0`) before randomizing that job;
-combining them is rejected. Whitelist/blacklist rules still apply. Mimo restock
-runs keep their fixed upstream times in every schedule mode; set `mimoRestock:
-false` to disable these extra runs.
+combining them is rejected. Whitelist/blacklist rules still apply.
+
+Traveling Mimo draws one extra restock run between **19:00 and midnight UTC+8**
+on Monday for Star Rail and Wednesday for ZZZ. This weekly schedule persists
+independently of the primary Mimo job, and a missed window is skipped. The
+legacy `mimoJitter` setting applies to the primary job only. Set
+`mimoRestock: false` to disable the extra runs.
 
 The setup generator offers all three modes and exports the unified object
 format, while preserving imported cron options it does not expose. This feature

@@ -99,7 +99,7 @@ test("legacy strings and cron mode preserve fixed definitions and overrides", ()
 	assert.equal(initialize({ checkIn: "" }).fixed[0].expression, "0 * * * * *");
 });
 
-test("startup waits for clients and starts only randomized primary jobs", async () => {
+test("startup waits for clients before starting randomized jobs and Mimo restocks", async () => {
 	const events = [];
 	let fixed;
 	const complete = event => async () => {
@@ -110,7 +110,10 @@ test("startup waits for clients and starts only randomized primary jobs", async 
 		"./mimo/index.js": {
 			name: "mimo",
 			code: () => {},
-			additionalSchedules: [{ expression: "0 0 11 * * 1", timeZone: "UTC" }]
+			additionalSchedules: [{ name: "mimoRestock",
+				gameName: "starrail",
+				utcWeekday: 1,
+				options: { mode: "daily-window", start: "11:00", end: "16:00" } }]
 		}
 	};
 	const dependencies = {
@@ -133,12 +136,14 @@ test("startup waits for clients and starts only randomized primary jobs", async 
 			const result = initialize({
 				whitelist: ["check-in", "dailies-reminder", "mimo"],
 				mimo: { mode: "interval", min: "30m", max: "1h" }
-			}, definitions);
+			}, definitions, undefined, games);
 			fixed = result.fixed;
-			assert.equal(fixed.length, 3);
+			assert.equal(fixed.length, 2);
 			assert.ok(fixed.every(job => job.starts === 1));
 			const mimo = result.jobs.find(job => job.name === "mimo");
 			assert.equal(mimo.jobs[0].stopped, true);
+			assert.equal(mimo.additionalJobs[0].stopped, true);
+			mimo.additionalJobs[0].start = complete("restock ready");
 			mimo.jobs[0].start = async () => {
 				events.push("randomized start");
 				await Promise.resolve();
@@ -153,7 +158,7 @@ test("startup waits for clients and starts only randomized primary jobs", async 
 		process: { hrtime: { bigint: () => 0n }, on: () => {} },
 		require: name => dependencies[name] ?? class {}
 	});
-	assert.deepEqual(events, ["cache writer lock", "cron registration", "login", "connect", "randomized start", "randomized ready", "test notification"]);
+	assert.deepEqual(events, ["cache writer lock", "cron registration", "login", "connect", "randomized start", "randomized ready", "restock ready", "test notification"]);
 	assert.ok(fixed.every(job => job.starts === 1));
 });
 
@@ -347,12 +352,11 @@ test("Mimo restock schedules survive every primary schedule mode and retain game
 					? { crons: { mimoRestock } }
 					: requireMimo(name) };
 			vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../crons/mimo/index.js"), "utf8"), context);
-			const definition = { ...context.module.exports, code: options => calls.push(options.gameName) };
+			const definition = { ...context.module.exports, code: options => calls.push([options.gameName, options.restock]) };
 			const definitions = { "./mimo/index.js": definition };
 			const result = initialize({ whitelist: ["mimo"], mimo }, definitions, undefined, ["genshin", "starrail", "nap"]);
-			const restocks = result.fixed.filter(job => job.timeZone === "UTC");
+			const restocks = result.jobs[0].additionalJobs;
 			assert.equal(result.jobs.length, 1);
-			assert.deepEqual(Array.from(result.jobs[0].additionalJobs ?? []), restocks);
 			if (mimo?.mode === "interval" || mimo?.mode === "daily-window") {
 				const jobs = result.jobs[0].jobs;
 				assert.deepEqual(Array.from(jobs, job => job.name), ["mimo:starrail", "mimo:nap"]);
@@ -363,13 +367,22 @@ test("Mimo restock schedules survive every primary schedule mode and retain game
 				assert.equal(result.jobs[0].job.starts, 1);
 			}
 			assert.equal(restocks.length, mimoRestock === false ? 0 : 2);
-			assert.deepEqual(restocks.map(job => job.expression), mimoRestock === false ? [] : ["1 0,1 11 * * 1", "1 0,1 11 * * 3"]);
+			assert.deepEqual(Array.from(restocks, job => [job.key, job.utcWeekday, job.options.start, job.options.end]),
+				mimoRestock === false
+					? []
+					: [
+						["scheduler:mimoRestock:starrail", 1, "11:00", "16:00"],
+						["scheduler:mimoRestock:nap", 3, "11:00", "16:00"]
+					]);
 			for (const job of restocks) {
-				assert.equal(job.starts, 1);
+				assert.ok(job instanceof schedulerModule.RandomizedScheduler && job.stopped);
 				job.code();
 			}
-			assert.deepEqual(calls, mimoRestock === false ? [] : ["starrail", "nap"]);
-			assert.equal(initialize({ blacklist: ["mimo"]}, definitions).fixed.some(job => job.timeZone === "UTC"), false);
+			assert.deepEqual(calls, mimoRestock === false ? [] : [["starrail", true], ["nap", true]]);
+			assert.equal(initialize({ blacklist: ["mimo"]}, definitions, undefined, ["starrail"]).jobs.some(job => job.name === "mimo"), false);
+			const onlyZenless = initialize({ whitelist: ["mimo"]}, definitions, undefined, ["genshin", "nap"]);
+			assert.deepEqual(Array.from(onlyZenless.jobs[0].additionalJobs, job => job.name),
+				mimoRestock === false ? [] : ["mimoRestock:nap"]);
 		}
 	}
 });

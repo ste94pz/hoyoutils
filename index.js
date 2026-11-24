@@ -113,7 +113,7 @@ const config = require("./config.js");
 
 	// Randomized schedules can be immediately due after a restart; wait for clients.
 	for (const cron of crons) {
-		for (const job of cron.jobs ?? []) {
+		for (const job of [...(cron.jobs ?? []), ...(cron.additionalJobs ?? [])]) {
 			await job.start();
 		}
 	}
