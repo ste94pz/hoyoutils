@@ -1,18 +1,20 @@
 const { t } = require("../../localization/index.js");
 
+const unsupportedGames = ["honkai", "nap", "tot"];
+
 module.exports = {
 	name: "expedition",
 	expression: "0 */30 * * * *",
 	description: t("Check for ongoing expeditions every 30 minutes and send a notification if all expeditions are completed."),
-	code: (async function expedition () {
-		// eslint-disable-next-line object-curly-spacing
-		const accountList = app.HoyoLab.getActiveAccounts({ blacklist: ["honkai", "nap", "tot"] });
+	gamePlatforms: games => games.filter(game => !unsupportedGames.includes(game)),
+	code: (async function expedition ({ gameName } = {}) {
+		const accountList = app.HoyoLab.getActiveAccounts(gameName ? { whitelist: gameName } : { blacklist: unsupportedGames });
 		if (accountList.length === 0) {
 			app.Logger.warn("Cron:Expedition", t("No active accounts found to run expedition check for."));
 			return;
 		}
 
-		const activeGameAccounts = app.HoyoLab.getActivePlatform();
+		const activeGameAccounts = gameName ? [gameName] : app.HoyoLab.getActivePlatform();
 		for (const name of activeGameAccounts) {
 			const platform = app.HoyoLab.get(name);
 			const accounts = accountList.filter(account => account.platform === name);

@@ -17,7 +17,7 @@ const harness = (store = new Map(), samples = [0]) => {
 	let selection = 0;
 	const calls = [];
 	const modules = new Map();
-	const state = { respond: async () => response(), accounts: [{ ...account, platform: "nap" }]};
+	const state = { respond: async () => response(), accounts: [{ ...account, platform: "nap" }], feeds: []};
 	const app = {
 		Cache: {
 			get: async key => structuredClone(store.get(key)),
@@ -43,6 +43,7 @@ const harness = (store = new Map(), samples = [0]) => {
 		Platform: { getForAccount: () => [], getEmbedPlatforms: () => []},
 		Got: async (name, data) => {
 			if (name === "API") {
+				state.feeds.push(data.url);
 				return { statusCode: 200, body: { active: []} };
 			}
 			calls.push({ at: now, profile: name, ...data });
@@ -142,6 +143,27 @@ test("exhausted cooldown retries survive restart and redeem without new public c
 	assert.equal(result.success[0].code.code, "REWARD");
 	assert.equal(restarted.calls.length, 1);
 	assert.equal((await restarted.request.getPendingCodes("nap_global", account)).length, 0);
+});
+
+test("game-specific scheduled redemption scopes feed requests and pending code retries", async () => {
+	const h = harness();
+	h.state.accounts.push({ ...account, platform: "starrail" });
+	h.state.respond = async () => response(-2016, "Redemption in cooldown");
+	await h.request(options("ZENLESS"), { persist: true });
+	await h.request(options("STAR_RAIL", { game_biz: "hkrpg_global" }), { persist: true });
+	h.calls.length = 0;
+	h.state.respond = async () => response();
+
+	const cron = h.load("crons/code-redeem/utils.js");
+	const codes = await cron.fetchCodes("nap");
+	assert.deepEqual(Object.keys(codes), ["zenless"]);
+	assert.equal(h.state.feeds.length, 1);
+	assert.match(h.state.feeds[0], /zenless/);
+	const result = await cron.checkAndRedeem(codes, "nap");
+	assert.equal(result.success.length, 1);
+	assert.equal(h.calls.length, 1);
+	assert.equal(h.calls[0].json.cdkey, "ZENLESS");
+	assert.deepEqual(Array.from(await h.request.getPendingCodes("hkrpg_global", account)), ["STAR_RAIL"]);
 });
 
 test("a request exception keeps its code and releases the queue", async () => {

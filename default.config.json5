@@ -70,7 +70,7 @@
         realmCurrency: { mode: 'cron', expression: '0 */1 * * *' },
         shopStatus: { mode: 'cron', expression: '0 */1 * * *' },
         stamina: { mode: 'cron', expression: '0 */30 * * * *' },
-        // To randomize a job, replace its object above (interval minimum: 5m):
+        // Replace a job's schedule to randomize it independently per supported game (interval minimum: 5m):
         // expedition: { mode: 'interval', min: '30m', max: '1h' },
         // checkIn: { mode: 'daily-window', start: '00:30', end: '02:00' },
     },

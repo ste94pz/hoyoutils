@@ -36,6 +36,47 @@ const harness = (options, timestamp, previous) => {
 		} };
 };
 
+test("per-game migration preserves daily attempt limits and discards the shared time", async () => {
+	const options = { mode: "daily-window", start: "23:00", end: "01:00" };
+	const legacy = {
+		signature: JSON.stringify(options),
+		lastAttemptDate: localDate(at(0, 10, 6)),
+		lastWindowDate: localDate(at(23)),
+		nextRunAt: at(0, 45, 7),
+		date: localDate(at(0, 45, 7)),
+		windowDate: localDate(at(23, 0, 6))
+	};
+	const cache = new Map([["scheduler:checkIn", legacy]]);
+	const now = at(0, 20, 6);
+	const startGame = async (gameName, random) => {
+		const scheduler = new RandomizedScheduler({
+			name: "checkIn",
+			gameName,
+			options,
+			now: () => now,
+			random,
+			cache: {
+				get: async key => structuredClone(cache.get(key)),
+				set: async ({ key, value }) => cache.set(key, structuredClone(value))
+			},
+			logger: { info () {} },
+			setTimer: () => {}
+		});
+		await scheduler.start();
+		return scheduler.state;
+	};
+	const genshin = await startGame("genshin", () => 0);
+	const zenless = await startGame("nap", middle);
+	assert.equal(genshin.nextRunAt, at(0, 0, 7));
+	assert.equal(zenless.nextRunAt, at(0, 30, 7));
+	for (const state of [genshin, zenless]) {
+		assert.equal(state.lastAttemptDate, legacy.lastAttemptDate);
+		assert.equal(state.lastWindowDate, legacy.lastWindowDate);
+	}
+	assert.deepEqual(await startGame("genshin", assert.fail), genshin);
+	assert.equal(cache.get("scheduler:checkIn"), legacy);
+});
+
 test("waiting for connectivity preserves the daily attempt until its window expires", async t => {
 	const h = harness(daily, at(0, 15));
 	await h.scheduler.start();

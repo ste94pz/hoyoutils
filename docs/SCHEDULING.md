@@ -7,6 +7,11 @@ Each job has one schedule under `crons`: choose `cron`, `interval`, or
 such as `checkIn: '0 0 0 * * *'` are still supported. Omitted jobs keep their
 built-in schedules.
 
+For check-in, missed check-in, code redemption, expeditions, stamina, and Mimo,
+`interval` and `daily-window` draw an independent time for each configured,
+supported game. Accounts for the same game use that game's schedule. Each game
+tracks its own next run and daily attempt. Independent draws can coincide.
+
 The internal polling jobs `dailiesReminder`, `howlScratchCard`, and
 `weekliesReminder` retain their built-in fixed schedules. Schedule objects for
 these jobs are rejected; legacy string overrides remain ignored.
@@ -55,7 +60,7 @@ mode enforces a minimum delay of **5 minutes** after completion: both bounds
 must be at least `5m`, with `max >= min`. Shorter durations are rejected at
 startup, including equivalent values in seconds or milliseconds.
 
-The example selects a new 30–60 minute delay after each execution **completes**,
+The example selects a new 30–60 minute delay after each game's execution **completes**,
 preventing overlap; an expired interval at startup gets a fresh delay. Daily
 windows use local process time (`HH:mm`; equal start/end is rejected) and invoke
 a job at most once per local date. A saved choice due earlier today runs once on
@@ -69,6 +74,9 @@ uses the remaining part of the active window. A choice due before midnight can
 still run until that window ends. To preserve the one-attempt-per-local-date
 limit, an attempt after midnight restricts the following window to its next-day
 portion.
+
+On upgrade from shared schedules, multi-game jobs draw new times per game and
+carry forward recorded daily attempts and window limits.
 
 Schedules and daily attempt markers persist in `data/cache.json`. Keep this file
 across restarts and run only one application process per cache; deleting it

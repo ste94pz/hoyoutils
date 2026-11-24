@@ -3,6 +3,9 @@ const { t } = require("../../localization/index.js");
 const { setTimeout: sleep } = require("node:timers/promises");
 const config = require("../../config.js");
 
+// Genshin uses a different API structure (/qiuqiu/) and is not supported yet.
+const supportedGames = ["starrail", "nap"];
+
 module.exports = {
 	name: "mimo",
 	expression: "0 0 */6 * * *",
@@ -13,6 +16,7 @@ module.exports = {
 		]
 		: [],
 	description: t("This will run the Traveling Mimo automation for supported games (Star Rail, ZZZ) - completing tasks, claiming rewards, and exchanging for premium currency."),
+	gamePlatforms: games => supportedGames.filter(game => games.includes(game)),
 	code: (async function mimo (options = {}) {
 		const jitterSeconds = config.crons?.mimoJitter ?? 0;
 		if (jitterSeconds > 0) {
@@ -21,10 +25,9 @@ module.exports = {
 			await sleep(jitterMs);
 		}
 
-		// Note: Genshin uses a different API structure (/qiuqiu/) and is not supported yet
-		const supportedGames = ["starrail", "nap"].filter(gameName => !options.gameName || options.gameName === gameName);
+		const games = supportedGames.filter(gameName => !options.gameName || options.gameName === gameName);
 
-		for (const gameName of supportedGames) {
+		for (const gameName of games) {
 			const accounts = app.HoyoLab.getActiveAccounts({ whitelist: gameName });
 			if (accounts.length === 0) {
 				continue;

@@ -64,6 +64,20 @@ function setup (t, executions, accounts = [], mode) {
 
 const fields = (...rows) => rows.map(([name, value, inline = true]) => ({ name, value, inline }));
 
+test("a game-specific check-in only runs and reports the selected game", async t => {
+	const deliveries = setup(t, { genshin: [genshin], tot: [themis]}, [
+		{ uid: genshin.uid, allowedPlatforms: [3]},
+		{ uid: themis.uid, allowedPlatforms: [3]}
+	]);
+	t.mock.method(app.HoyoLab, "get", name => {
+		assert.equal(name, "tot");
+		return { checkIn: async () => [themis]};
+	});
+	await cron.code({ gameName: "tot" });
+	assert.equal(deliveries.length, 1);
+	assert.equal(deliveries[0][1].title, "Tears of Themis");
+});
+
 test("manual Discord replies are ephemeral and capped at ten embeds while webhook receives the full batch", async (t) => {
 	const deliveries = setup(t, {
 		genshin: new Array(10).fill(genshin),

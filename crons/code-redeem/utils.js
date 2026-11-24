@@ -52,6 +52,7 @@ const GAME_CONFIG = [
 
 const toUpperCase = (value) => String(value).toUpperCase();
 const formatCodeValue = (code) => String(code?.code ?? "").toUpperCase();
+const selectGames = platform => platform ? GAME_CONFIG.filter(game => game.platform === platform) : GAME_CONFIG;
 
 const getCachedCodes = async (cacheKey) => {
 	const cachedCodes = await app.Cache.get(cacheKey);
@@ -91,16 +92,17 @@ const appendCodesToCache = async (cacheKey, codes) => {
 	});
 };
 
-const fetchCodes = async () => {
+const fetchCodes = async (platform) => {
+	const games = selectGames(platform);
 	const settled = await Promise.allSettled(
-		GAME_CONFIG.map(async (game) => {
+		games.map(async (game) => {
 			const module = require(game.modulePath);
 			return await module.fetchData();
 		})
 	);
 
 	return settled.reduce((acc, result, index) => {
-		const game = GAME_CONFIG[index];
+		const game = games[index];
 
 		if (result.status === "fulfilled" && Array.isArray(result.value)) {
 			acc[game.key] = result.value;
@@ -113,14 +115,15 @@ const fetchCodes = async () => {
 	}, {});
 };
 
-const checkAndRedeem = async (codes) => {
-	const newCodes = await checkCachedCodes(codes);
+const checkAndRedeem = async (codes, platform) => {
+	const games = selectGames(platform);
+	const newCodes = await checkCachedCodes(codes, games);
 
 	const success = [];
 	const failed = [];
 	const manual = [];
 
-	for (const game of GAME_CONFIG) {
+	for (const game of games) {
 		const pendingCodes = newCodes[game.key] ?? [];
 		const accounts = app.HoyoLab.getActiveAccounts({
 			whitelist: game.platform
@@ -256,10 +259,10 @@ const checkAndRedeem = async (codes) => {
 	};
 };
 
-const checkCachedCodes = async (codes) => {
+const checkCachedCodes = async (codes, games) => {
 	const newCodes = {};
 
-	for (const game of GAME_CONFIG) {
+	for (const game of games) {
 		const incomingCodes = Array.isArray(codes[game.key]) ? codes[game.key] : [];
 
 		if (incomingCodes.length === 0) {
@@ -292,5 +295,6 @@ const checkCachedCodes = async (codes) => {
 
 module.exports = {
 	fetchCodes,
-	checkAndRedeem
+	checkAndRedeem,
+	supportedPlatforms: GAME_CONFIG.map(game => game.platform)
 };

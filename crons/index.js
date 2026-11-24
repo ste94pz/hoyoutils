@@ -63,7 +63,7 @@ const scheduleCron = (name, expression, code, timeZone) => {
 	return job;
 };
 
-const initCrons = () => {
+const initCrons = (activeGames = []) => {
 	const { blacklist = [], whitelist = []} = config.crons;
 	if (blacklist.length > 0 && whitelist.length > 0) {
 		throw new Error(t `Cannot have both a blacklist and a whitelist for crons`);
@@ -92,6 +92,7 @@ const initCrons = () => {
 	});
 
 	const crons = [];
+	const configuredGames = [...new Set(activeGames)];
 	for (const { definition, name, options } of selected) {
 		if (!options) {
 			const job = scheduleCron(name, definition.expression, () => definition.code(), definition.timeZone);
@@ -111,20 +112,22 @@ const initCrons = () => {
 			return additionalJob;
 		});
 
-		let job;
 		if (options.mode === "cron") {
-			job = scheduleCron(name, options.expression, () => cron.code(cron), definition.timeZone);
+			const job = scheduleCron(name, options.expression, () => cron.code(cron), definition.timeZone);
+			crons.push({ ...cron, job, additionalJobs });
+			continue;
 		}
-		else {
-			job = new RandomizedScheduler({
-				name,
-				options,
-				code: () => cron.code(cron),
-				cache: app.Cache,
-				logger: app.Logger
-			});
-		}
-		crons.push({ ...cron, job, additionalJobs });
+
+		const games = definition.gamePlatforms ? definition.gamePlatforms(configuredGames) : [undefined];
+		const jobs = games.map(gameName => new RandomizedScheduler({
+			name,
+			gameName,
+			options,
+			code: () => cron.code({ ...cron, gameName }),
+			cache: app.Cache,
+			logger: app.Logger
+		}));
+		crons.push({ ...cron, jobs, additionalJobs });
 	}
 
 	app.Logger.info("Cron", t `Initialized ${crons.length} cron jobs`);

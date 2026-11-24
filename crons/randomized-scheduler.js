@@ -137,10 +137,12 @@ const plan = (options, previous, now, random) => {
 };
 
 class RandomizedScheduler {
-	constructor ({ name, options, code, cache, logger, now = Date.now, random = Math.random,
+	constructor ({ name, gameName, options, code, cache, logger, now = Date.now, random = Math.random,
 		setTimer = setTimeout, clearTimer = clearTimeout }) {
-		Object.assign(this, { name, options, code, cache, logger, now, random, setTimer, clearTimer });
-		this.key = `scheduler:${name}`;
+		Object.assign(this, { options, code, cache, logger, now, random, setTimer, clearTimer });
+		this.name = gameName ? `${name}:${gameName}` : name;
+		this.key = `scheduler:${this.name}`;
+		this.legacyKey = gameName && options.mode === "daily-window" ? `scheduler:${name}` : null;
 		this.running = false;
 		this.stopped = true;
 	}
@@ -157,7 +159,13 @@ class RandomizedScheduler {
 		}
 		this.stopped = false;
 		try {
-			this.state = plan(this.options, await this.cache.get(this.key), this.now(), this.random);
+			let previous = await this.cache.get(this.key);
+			if (!previous && this.legacyKey) {
+				const legacy = await this.cache.get(this.legacyKey);
+				// The old job covered all games. Keep its attempt limits and sample a new time.
+				previous = { lastAttemptDate: legacy?.lastAttemptDate, lastWindowDate: legacy?.lastWindowDate };
+			}
+			this.state = plan(this.options, previous, this.now(), this.random);
 			await this.save();
 			this.arm();
 		}

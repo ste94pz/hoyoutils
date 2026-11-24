@@ -8,7 +8,7 @@ const { createRequire } = require("node:module");
 const JSON5 = require("json5");
 const schedulerModule = require("../crons/randomized-scheduler.js");
 
-const initialize = (crons, definitions = {}, internet = require("../object/internet-connection.js")) => {
+const initialize = (crons, definitions = {}, internet = require("../object/internet-connection.js"), activeGames = []) => {
 	const fixed = [];
 	const context = {
 		module: { exports: {} },
@@ -52,7 +52,7 @@ const initialize = (crons, definitions = {}, internet = require("../object/inter
 		}
 	};
 	vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../crons/index.js"), "utf8"), context);
-	return { jobs: context.module.exports.initCrons(), fixed };
+	return { jobs: context.module.exports.initCrons(activeGames), fixed };
 };
 
 test("fixed cron ticks during one outage resume as a single run", async () => {
@@ -121,13 +121,14 @@ test("startup waits for clients and starts only randomized primary jobs", async 
 		"./singleton/test-notification.js": { sendTestNotifications: () => events.push("test notification") },
 		"./hoyolab-modules/template.js": {
 			refreshStoredCookies: complete("cookie refresh"),
+			getActivePlatform: () => ["nap", "starrail"],
 			create: () => ({ login: complete("login") })
 		},
 		"./platforms/template.js": { create: () => ({ connect: complete("connect") }) },
 		"./commands/index.js": { loadCommands: () => ({}) },
-		"./crons/randomized-scheduler.js": schedulerModule,
 		"./localization/index.js": require("../localization/index.js"),
-		"./crons/index.js": { initCrons: () => {
+		"./crons/index.js": { initCrons: games => {
+			assert.deepEqual(games, ["nap", "starrail"]);
 			const result = initialize({
 				whitelist: ["check-in", "dailies-reminder", "mimo"],
 				mimo: { mode: "interval", min: "30m", max: "1h" }
@@ -136,8 +137,8 @@ test("startup waits for clients and starts only randomized primary jobs", async 
 			assert.equal(fixed.length, 3);
 			assert.ok(fixed.every(job => job.starts === 1));
 			const mimo = result.jobs.find(job => job.name === "mimo");
-			assert.equal(mimo.job.stopped, true);
-			mimo.job.start = async () => {
+			assert.equal(mimo.jobs[0].stopped, true);
+			mimo.jobs[0].start = async () => {
 				events.push("randomized start");
 				await Promise.resolve();
 				events.push("randomized ready");
@@ -159,15 +160,50 @@ test("randomized modes replace selected crons and respect existing filters", () 
 	const settings = { checkIn: { mode: "interval", min: "30m", max: "1h" } };
 	const result = initialize(settings);
 	assert.equal(result.fixed.length, 12);
-	assert.ok(result.jobs[0].job instanceof schedulerModule.RandomizedScheduler);
-	assert.equal(result.jobs[0].job.stopped, true); // Started only after clients initialize.
-	assert.equal(result.jobs[0].job.code(), "existing code");
+	assert.ok(result.jobs[0].jobs[0] instanceof schedulerModule.RandomizedScheduler);
+	assert.equal(result.jobs[0].jobs[0].stopped, true); // Started only after clients initialize.
+	assert.equal(result.jobs[0].jobs[0].code(), "existing code");
 	assert.equal(initialize({ ...settings, blacklist: ["check-in"]}).jobs.length, 12);
 	assert.equal(initialize({ ...settings, whitelist: ["expedition"]}).fixed.length, 1);
 	assert.throws(() => initialize({ blacklist: ["check-in"], whitelist: ["expedition"]}));
 	assert.throws(() => initialize({ checkIn: { mode: "unknown" } }), /mode must be/);
 	assert.throws(() => initialize({ randomization: settings }), /Move crons.randomization/);
 	assert.equal(initialize({ checkIn: { mode: "daily-window", start: "23:00", end: "01:00" } }).fixed.length, 12);
+});
+
+test("one randomized schedule draws, executes and persists independently for each game", async () => {
+	const calls = [];
+	const checkIn = require("../crons/check-in/index.js");
+	const crons = {
+		whitelist: ["check-in"],
+		checkIn: { mode: "interval", min: "30m", max: "1h" }
+	};
+	const definitions = { "./check-in/index.js": { ...checkIn, code: ({ gameName }) => calls.push(gameName) } };
+	const result = initialize(crons, definitions, undefined, ["genshin", "nap", "genshin"]);
+	const [genshin, zenless] = result.jobs[0].jobs;
+	assert.equal(result.jobs[0].jobs.length, 2);
+	assert.equal(result.fixed.length, 0);
+	const stored = new Map();
+	let now = new Date(2026, 10, 24, 12).getTime();
+	const cache = {
+		get: async key => structuredClone(stored.get(key)),
+		set: async ({ key, value }) => stored.set(key, structuredClone(value))
+	};
+	for (const [job, sample] of [[genshin, 0], [zenless, 0.5]]) {
+		Object.assign(job, { cache, now: () => now, random: () => sample, setTimer: () => {} });
+		await job.start();
+	}
+	assert.equal(stored.get("scheduler:checkIn:genshin").nextRunAt, now + 30 * 60000);
+	assert.equal(stored.get("scheduler:checkIn:nap").nextRunAt, now + 45 * 60000);
+	now += 30 * 60000;
+	await genshin.tick();
+	await zenless.tick();
+	assert.deepEqual(calls, ["genshin"]);
+	now += 15 * 60000;
+	await zenless.tick();
+	assert.deepEqual(calls, ["genshin", "nap"]);
+	assert.equal(stored.get("scheduler:checkIn:genshin").nextRunAt, now + 15 * 60000);
+	assert.equal(stored.get("scheduler:checkIn:nap").nextRunAt, now + 45 * 60000);
 });
 
 test("default config uses cron objects with unchanged expressions", () => {
@@ -312,13 +348,14 @@ test("Mimo restock schedules survive every primary schedule mode and retain game
 			vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../crons/mimo/index.js"), "utf8"), context);
 			const definition = { ...context.module.exports, code: options => calls.push(options.gameName) };
 			const definitions = { "./mimo/index.js": definition };
-			const result = initialize({ whitelist: ["mimo"], mimo }, definitions);
+			const result = initialize({ whitelist: ["mimo"], mimo }, definitions, undefined, ["genshin", "starrail", "nap"]);
 			const restocks = result.fixed.filter(job => job.timeZone === "UTC");
 			assert.equal(result.jobs.length, 1);
 			assert.deepEqual(Array.from(result.jobs[0].additionalJobs ?? []), restocks);
 			if (mimo?.mode === "interval" || mimo?.mode === "daily-window") {
-				assert.ok(result.jobs[0].job instanceof schedulerModule.RandomizedScheduler);
-				assert.equal(result.jobs[0].job.stopped, true);
+				const jobs = result.jobs[0].jobs;
+				assert.deepEqual(Array.from(jobs, job => job.name), ["mimo:starrail", "mimo:nap"]);
+				assert.ok(jobs.every(job => job instanceof schedulerModule.RandomizedScheduler && job.stopped));
 			}
 			else {
 				assert.equal(result.jobs[0].job, result.fixed.at(-1));

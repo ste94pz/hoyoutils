@@ -18,7 +18,6 @@ const RegionalTaskManager = require("./object/regional-task-manager.js");
 const acquireCacheWriterLock = require("./object/cache-writer-lock.js");
 
 const config = require("./config.js");
-const { RandomizedScheduler } = require("./crons/randomized-scheduler.js");
 
 (async () => {
 	const start = process.hrtime.bigint();
@@ -61,9 +60,6 @@ const { RandomizedScheduler } = require("./crons/randomized-scheduler.js");
 	const commands = await loadCommands();
 	await Command.importData(commands.definitions);
 
-	const { initCrons } = require("./crons/index.js");
-	const crons = initCrons();
-
 	const accountsConfig = config.accounts;
 	if (!accountsConfig || accountsConfig.length === 0) {
 		app.Logger.warn("Client", t("No accounts configured! Exiting."));
@@ -79,6 +75,9 @@ const { RandomizedScheduler } = require("./crons/randomized-scheduler.js");
 
 		accounts.add(HoyoLab.create(definition.type, definition));
 	}
+
+	const { initCrons } = require("./crons/index.js");
+	const crons = initCrons(HoyoLab.getActivePlatform());
 
 	const definitions = require("./gots/index.js");
 	await app.Got.importData(definitions);
@@ -116,8 +115,8 @@ const { RandomizedScheduler } = require("./crons/randomized-scheduler.js");
 
 	// Randomized schedules can be immediately due after a restart; wait for clients.
 	for (const cron of crons) {
-		if (cron.job instanceof RandomizedScheduler) {
-			await cron.job.start();
+		for (const job of cron.jobs ?? []) {
+			await job.start();
 		}
 	}
 

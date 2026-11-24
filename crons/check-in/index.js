@@ -17,16 +17,17 @@ module.exports = {
 	name: "check-in",
 	expression: "0 0 0 * * *",
 	description: t("Run daily check-in every day at midnight or your specified time"),
-	code: (async function checkIn () {
-		const accounts = app.HoyoLab.getActiveAccounts();
+	gamePlatforms: games => games,
+	code: (async function checkIn ({ gameName } = {}) {
+		const accounts = app.HoyoLab.getActiveAccounts(gameName ? { whitelist: gameName } : undefined);
 		if (accounts.length === 0) {
 			app.Logger.warn("Cron:CheckIn", t("No active accounts found for HoyoLab"));
 			return;
 		}
 
 		const messages = [];
-		const activeGameAccounts = app.HoyoLab.getActivePlatform();
-		for (const name	of activeGameAccounts) {
+		const activeGameAccounts = gameName ? [gameName] : app.HoyoLab.getActivePlatform();
+		for (const name of activeGameAccounts) {
 			const platform = app.HoyoLab.get(name);
 
 			const execution = await platform.checkIn();
