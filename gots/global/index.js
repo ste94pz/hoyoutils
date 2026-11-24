@@ -2,6 +2,20 @@ const { t } = require("../../localization/index.js");
 const redactHttp = require("../../object/redact-http.js");
 const internet = require("../../object/internet-connection.js");
 
+const recoverAuthentication = async (response, retryWithMergedOptions) => {
+	const { url, headers, context, body } = response.request.options;
+	const authenticationRejected = response.statusCode === 401
+		|| (response.statusCode === 200 && [-100, -10001].includes(response.body?.retcode));
+	if (!authenticationRejected || context.skipCookieRecovery || body?.pipe || response.redirectUrls.length > 0
+		|| url.protocol !== "https:" || !/\.(?:hoyolab|hoyoverse)\.com$/.test(url.hostname) || typeof headers.cookie !== "string") {
+		return response;
+	}
+
+	const cookie = await app.HoyoLab?.recoverRequestCookie?.(headers.cookie);
+	// Got removes this hook from the retry, so a second rejection is returned to the caller.
+	return cookie ? retryWithMergedOptions({ headers: { cookie } }) : response;
+};
+
 const definition = {
 	name: "Global",
 	optionsType: "function",
@@ -17,6 +31,9 @@ const definition = {
 			retry: {
 				limit: retryAttempts,
 				calculateDelay: async ({ computedValue, error }) => {
+					if (error?.name === "RetryError") {
+						return computedValue;
+					}
 					const offline = await internet.checkFailure(error);
 					return offline || computedValue === 0 ? 0 : retryDelayMs;
 				}
@@ -31,6 +48,7 @@ const definition = {
 			},
 			hooks: {
 				beforeRequest: [internet.beforeRequest],
+				afterResponse: [recoverAuthentication],
 				beforeError: [
 					async (err) => {
 						if (!err || err.code === internet.OFFLINE) {

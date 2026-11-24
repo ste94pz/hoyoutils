@@ -180,7 +180,7 @@ test("a legacy pause is retried for a real code and a failed renewal is backed o
 	assert.equal(gotifyMessages[0].options.notificationType, "cookie");
 
 	await app.Utils.waitWithJitter(30 * 60 * 1000);
-	replies.push(loginFailure, { body: { retcode: 0 } });
+	replies.push({ statusCode: 401 }, { body: { retcode: 0 } });
 	assert.equal((await checkAndRedeem(codes)).success[0].code, code);
 	assert.equal(renewals, 2);
 	assert.equal(requests.length, 3);

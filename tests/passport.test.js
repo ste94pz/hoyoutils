@@ -7,11 +7,12 @@ const HoyoLab = require("../hoyolab-modules/template.js");
 
 const cookie = "stoken=synthetic-no-prefix; mid=synthetic-mid";
 const tokens = [{ token_type: 2, token: "new-ltoken" }, { token_type: 4, token: "new-cookie-token" }];
-const setup = async t => {
-	const harness = await createHttpHarness(t, { language: "it-it" });
+const setup = async (t, config = {}) => {
+	const harness = await createHttpHarness(t, { language: "it-it", ...config });
 	app.Logger.log = (...args) => harness.logs.push(args);
 	app.Logger.warn = (...args) => harness.logs.push(args);
 	const saved = new Map();
+	app.HoyoLab = HoyoLab;
 	app.Cache = { set: async ({ key, value }) => saved.set(key, value) };
 	return { ...harness, saved };
 };
@@ -103,14 +104,14 @@ test("refresh deduplicates accounts and updates all cookies only after both toke
 		{ data: [second], accounts: [], updateCookie: update }
 	];
 	replies.push({ body: { retcode: 0, data: { tokens: [tokens[0]]} } });
-	assert.equal((await HoyoLab.refreshCookieAccounts())[0].success, false);
+	assert.equal(await HoyoLab.refreshStoredCookies(oldCookie), false);
 	assert.equal(saved.size, 0);
 	for (const account of [first, second, selected]) {
 		assert.equal(account.cookie, oldCookie);
 		assert.equal(account.redeemCode, false);
 	}
 	replies.push({ body: { retcode: 0, data: { tokens } } });
-	assert.equal((await HoyoLab.refreshCookieAccounts())[0].success, true);
+	assert.equal(await HoyoLab.refreshStoredCookies(oldCookie), true);
 	assert.equal(requests.length, 2);
 	for (const account of [first, second, selected]) {
 		assert.match(account.cookie, /ltoken_v2=new-ltoken/);
@@ -144,7 +145,7 @@ const registerAccounts = (t, updateCookie, ids = ["123"]) => {
 	return { data, selected };
 };
 
-test("cron and on-demand refresh share one request through propagation and timestamp recording", async t => {
+test("concurrent on-demand refreshes share one request through propagation and timestamp recording", async t => {
 	const { requests, replies, logs, saved } = await setup(t);
 	const started = deferred();
 	const response = deferred();
@@ -158,8 +159,6 @@ test("cron and on-demand refresh share one request through propagation and times
 	});
 	const duplicate = { ...data[0] };
 	HoyoLab.list.push({ data: [duplicate], accounts: [], updateCookie: HoyoLab.list[0].updateCookie });
-	app.HoyoLab = HoyoLab;
-	app.Platform = { getForAccount: () => []};
 	const save = app.Cache.set;
 	app.Cache.set = async entry => {
 		saving.resolve();
@@ -168,19 +167,17 @@ test("cron and on-demand refresh share one request through propagation and times
 	};
 	replies.push({ body: { retcode: 0, data: { tokens } } });
 	const oldCookie = data[0].cookie;
-	const cronRun = require("../crons/update-cookie/index.js").code();
+	const firstRefresh = HoyoLab.refreshStoredCookies(oldCookie);
 	const onDemand = HoyoLab.refreshStoredCookies(oldCookie);
 	await started.promise;
 	assert.equal(requests.length, 1);
 	assert.equal(selected.cookie, oldCookie);
 	response.resolve();
 	await saving.promise;
-	const duringSave = HoyoLab.refreshCookieAccounts(oldCookie);
+	const duringSave = HoyoLab.refreshStoredCookies(oldCookie);
 	assert.equal(requests.length, 1);
 	finishSaving.resolve();
-	const [, success, results] = await Promise.all([cronRun, onDemand, duringSave]);
-	assert.equal(success, true);
-	assert.equal(results[0].success, true);
+	assert.deepEqual(await Promise.all([firstRefresh, onDemand, duringSave]), [true, true, true]);
 	assert.equal(requests.length, 1);
 	for (const account of [...data, selected, duplicate]) {
 		assert.match(account.cookie, /ltoken_v2=new-ltoken/);
@@ -191,7 +188,7 @@ test("cron and on-demand refresh share one request through propagation and times
 	assert.equal(new Date(timestamp).toISOString(), timestamp);
 	const successes = logs.filter(([, message]) => typeof message === "string" && message.includes(timestamp));
 	assert.equal(successes.length, 1);
-	assert.match(successes[0][1], /123/);
+	assert.doesNotMatch(successes[0][1], /\b123\b/);
 	assert.doesNotMatch(JSON.stringify([...logs, ...saved]), /synthetic|new-ltoken|new-cookie-token|ltoken_v2=|stoken=/);
 
 	// A later call starts a new refresh rather than reusing a settled promise.
@@ -284,4 +281,127 @@ test("timestamp storage failure preserves successful refresh and releases the ac
 	assert.match(data[0].cookie, /ltoken_v2=new-ltoken/);
 	assert.equal(logs.filter(([, message]) => /Could not save/.test(message)).length, 2);
 	assert.doesNotMatch(JSON.stringify(logs), /synthetic-sensitive-cache-error/);
+});
+
+test("game login renews only after rejection and keeps the renewed cookie on the selected account", async t => {
+	const { requests, replies } = await setup(t);
+	const previousList = HoyoLab.list;
+	HoyoLab.list = [];
+	t.after(() => {
+		HoyoLab.list = previousList;
+	});
+	app.Logger.info = () => {};
+	const Honkai = require("../hoyolab-modules/honkai/index.js");
+	const game = new Honkai({ id: 1, data: [{ cookie: "ltuid_v2=123; ltmid_v2=mid; ltoken_v2=old; stoken=synthetic" }]});
+	const card = { game_id: game.gameId, game_role_id: "456", region: "os_euro", nickname: "Synthetic" };
+	replies.push(
+		{ body: { retcode: -100 } },
+		{ body: { retcode: 0, data: { tokens } } },
+		{ body: { retcode: 0, data: { list: [card]} } }
+	);
+	await game.login();
+	assert.equal(requests.length, 3);
+	assert.match(requests[0].headers.cookie, /ltoken_v2=old/);
+	assert.equal(requests[1].url.href, HoyoLab.webAPI);
+	assert.equal(requests[2].url.href, requests[0].url.href);
+	assert.match(requests[2].headers.cookie, /ltoken_v2=new-ltoken/);
+	assert.doesNotMatch(requests[2].headers.cookie, /cookie_token_v2=|stoken=/);
+	assert.equal(game.accounts[0].cookie, game.data[0].cookie);
+	assert.match(game.accounts[0].cookie, /cookie_token_v2=new-cookie-token/);
+});
+
+test("HTTP authentication recovery retries the request only once and leaves other failures unchanged", async t => {
+	const { Got, requests, replies } = await setup(t, { retry: { attempts: 0, delayMs: 0 } });
+	const { data } = registerAccounts(t, update);
+	const url = "https://sg-act-public-api.hoyolab.com/example";
+	const send = (options = {}) => Got("HoYoLabAppWebView", {
+		url,
+		method: "POST",
+		headers: { Cookie: data[0].cookie },
+		json: { operation: "synthetic" },
+		...options
+	});
+
+	for (const [response, options] of [
+		[{ statusCode: 403 }, {}],
+		[{ statusCode: 429, body: { retcode: -100 } }, {}],
+		[{ body: { retcode: -10002 } }, {}],
+		[{ body: { retcode: -100 } }, { url: "https://hoyolab.com.example.org/example" }],
+		[{ body: { retcode: -100 } }, { headers: { Cookie: "ltuid_v2=999; ltoken_v2=old" } }],
+		[{ body: { retcode: -100 } }, { context: { skipCookieRecovery: true } }]
+	]) {
+		const before = requests.length;
+		replies.push(response);
+		const result = await send(options);
+		assert.equal(result.statusCode, response.statusCode ?? 200);
+		assert.equal(requests.length, before + 1);
+	}
+
+	const before = requests.length;
+	replies.push(
+		{ statusCode: 401 },
+		{ body: { retcode: 0, data: { tokens } } },
+		{ body: { retcode: -10001 } }
+	);
+	assert.equal((await send()).body.retcode, -10001);
+	const [initial, passport, replay] = requests.slice(before);
+	assert.equal(requests.length, before + 3);
+	assert.equal(passport.url.href, HoyoLab.webAPI);
+	assert.equal(replay.method, initial.method);
+	assert.equal(replay.body, initial.body);
+	assert.equal(replay.url.href, initial.url.href);
+	assert.deepEqual(replay.headers, {
+		...initial.headers,
+		cookie: "ltuid_v2=123; ltmid_v2=mid; ltoken_v2=new-ltoken; cookie_token_v2=new-cookie-token"
+	});
+});
+
+test("Passport refusal leaves the original rejection and does not replay the request", async t => {
+	const { Got, requests, replies, saved } = await setup(t);
+	const { data } = registerAccounts(t, update);
+	const oldCookie = data[0].cookie;
+	replies.push(
+		{ body: { retcode: -100, message: "Original rejection" } },
+		{ body: { retcode: -100, message: "Passport refusal" } }
+	);
+	const result = await Got("HoYoLabAppWebView", {
+		url: "https://sg-public-api.hoyolab.com/example",
+		headers: { Cookie: oldCookie }
+	});
+	assert.equal(result.body.message, "Original rejection");
+	assert.equal(requests.length, 2);
+	assert.equal(requests[1].url.href, HoyoLab.webAPI);
+	assert.equal(data[0].cookie, oldCookie);
+	assert.equal(saved.size, 0);
+});
+
+test("delayed rejection reuses a renewal completed by another HTTP request", async t => {
+	const { Got, requests, replies } = await setup(t);
+	const { data } = registerAccounts(t, update);
+	const oldCookie = data[0].cookie;
+	const send = () => Got("HoYoLabDesktopWeb", {
+		url: "https://sg-public-api.hoyolab.com/example",
+		headers: { Cookie: oldCookie }
+	});
+	const sent = deferred();
+	const delayed = deferred();
+	replies.push(async () => {
+		sent.resolve();
+		await delayed.promise;
+		return { body: { retcode: -100 } };
+	});
+	const first = send();
+	await sent.promise;
+	replies.push(
+		{ body: { retcode: -10001 } },
+		{ body: { retcode: 0, data: { tokens } } },
+		{ body: { retcode: 0 } }
+	);
+	assert.equal((await send()).body.retcode, 0);
+	replies.push({ body: { retcode: 0 } });
+	delayed.resolve();
+	assert.equal((await first).body.retcode, 0);
+	assert.equal(requests.length, 5);
+	assert.equal(requests.filter(request => request.url.href === HoyoLab.webAPI).length, 1);
+	assert.match(requests.at(-1).headers.cookie, /ltoken_v2=new-ltoken/);
 });

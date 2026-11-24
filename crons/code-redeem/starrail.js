@@ -1,6 +1,8 @@
 const { t } = require("../../localization/index.js");
 const { requestBrowserRedemption } = require("../../hoyolab-modules/browser-redemption-request.js");
 
+const { redemptionHttpFailure } = require("../../hoyolab-modules/redemption-request.js");
+
 let version;
 
 const fetchData = async () => {
@@ -62,12 +64,14 @@ const redeemCodes = async (accountData, code) => {
 	}
 
 	if (res.statusCode !== 200 || typeof res.body?.retcode !== "number") {
-		throw new app.Error({
-			message: t("API returned non-200 status code"),
-			args: {
-				statusCode: res.statusCode,
-				body: res.body
-			}
+		return redemptionHttpFailure(res, () => {
+			throw new app.Error({
+				message: t("API returned non-200 status code"),
+				args: {
+					statusCode: res.statusCode,
+					body: res.body
+				}
+			});
 		});
 	}
 

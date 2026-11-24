@@ -42,7 +42,6 @@ module.exports = class HonkaiImpact extends require("../template.js") {
 		const accounts = this.data;
 
 		for (const account of accounts) {
-			const cookieData = account.cookie;
 			const ltuid = account.ltuid;
 
 			const { body, statusCode } = await app.Got("HoYoLabHI3GameRecordDesktopWeb", {
@@ -53,7 +52,7 @@ module.exports = class HonkaiImpact extends require("../template.js") {
 					uid: ltuid
 				},
 				headers: {
-					Cookie: cookieData,
+					Cookie: account.cookie,
 					DS: app.Utils.generateDS()
 				}
 			});
@@ -112,7 +111,7 @@ module.exports = class HonkaiImpact extends require("../template.js") {
 				region: data.region,
 				timezone: offset,
 				level: data.level,
-				cookie: cookieData,
+				cookie: account.cookie,
 				allowedPlatforms: account.allowedPlatforms ?? null
 			});
 

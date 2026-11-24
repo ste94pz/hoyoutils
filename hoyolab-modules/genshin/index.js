@@ -54,7 +54,6 @@ module.exports = class Genshin extends require("../template.js") {
 		const accounts = this.data;
 
 		for (const account of accounts) {
-			const cookieData = account.cookie;
 			const ltuid = account.ltuid;
 
 			const { body, statusCode } = await app.Got("HoYoLabGameRecordDesktopWeb", {
@@ -65,7 +64,7 @@ module.exports = class Genshin extends require("../template.js") {
 					uid: ltuid
 				},
 				headers: {
-					Cookie: cookieData
+					Cookie: account.cookie
 				}
 			});
 
@@ -129,7 +128,7 @@ module.exports = class Genshin extends require("../template.js") {
 				redeemCodeConfigured: account.redeemCodeConfigured,
 				dailiesCheck: account.dailiesCheck,
 				weekliesCheck: account.weekliesCheck,
-				cookie: cookieData,
+				cookie: account.cookie,
 				game: {
 					name: "Genshin Impact",
 					short: "GI"

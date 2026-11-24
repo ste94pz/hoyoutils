@@ -52,7 +52,6 @@ module.exports = class StarRail extends require("../template.js") {
 		const accounts = this.data;
 
 		for (const account of accounts) {
-			const cookieData = account.cookie;
 			const ltuid = account.ltuid;
 
 			const { body, statusCode } = await app.Got("HoYoLabHSRGameRecordDesktopWeb", {
@@ -63,7 +62,7 @@ module.exports = class StarRail extends require("../template.js") {
 					uid: ltuid
 				},
 				headers: {
-					Cookie: cookieData,
+					Cookie: account.cookie,
 					DS: app.Utils.generateDS()
 				}
 			});
@@ -129,7 +128,7 @@ module.exports = class StarRail extends require("../template.js") {
 				redemptionDeviceUuid: account.redemptionDeviceUuid,
 				dailiesCheck: account.dailiesCheck,
 				weekliesCheck: account.weekliesCheck,
-				cookie: cookieData,
+				cookie: account.cookie,
 				game: {
 					name: "Honkai: Star Rail",
 					short: "HSR"

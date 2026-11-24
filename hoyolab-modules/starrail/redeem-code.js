@@ -1,5 +1,6 @@
 const { t } = require("../../localization/index.js");
 const { requestBrowserRedemption } = require("../browser-redemption-request.js");
+const { redemptionHttpFailure } = require("../redemption-request.js");
 
 module.exports = class RedeemCode {
 	/** @type {import("../template")} */
@@ -30,9 +31,7 @@ module.exports = class RedeemCode {
 				}
 			});
 
-			return {
-				success: false
-			};
+			return redemptionHttpFailure(res);
 		}
 		if (res.body.retcode !== 0) {
 			app.Logger.log(`${this.#instance.fullName}:RedeemCode`, {

@@ -36,7 +36,7 @@ const buildMessage = (status, data) => {
 		case "failed":
 			title = loginExpired ? t("Code Redemption Paused - HoYoLAB Login Expired") : t `Code Redeem Failed! (${data.reason})`;
 			if (loginExpired) {
-				detail = t("Update your HoYoLAB cookie or restore automatic cookie refresh. Pending codes will be retried after the cookie is renewed.");
+				detail = t("Update your HoYoLAB cookie or renew the configured stoken. Pending codes will be retried after the cookie is renewed.");
 			}
 			break;
 		case "manual":

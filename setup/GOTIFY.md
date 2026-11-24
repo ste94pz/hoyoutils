@@ -2,7 +2,7 @@
 
 [Gotify](https://gotify.net/) is a self-hosted notification server. HoYoUtils
 can send check-in results, reminders, code redemption results, Mimo and
-Hilichurl updates, and cookie refresh alerts to it.
+Hilichurl updates, and expired redemption login alerts to it.
 
 ## Setup
 
@@ -62,8 +62,8 @@ that are not listed use `priority`.
 
 Available types: `checkIn`, `codeRedeem`, `cookie`, `dailies`, `expedition`,
 `hilichurl`, `howlScratchCard`, `mimo`, `realmCurrency`,
-`shopStatus`, `stamina`, and `weeklies`. `cookie` covers expired login and
-cookie refresh alerts. An unknown type stops the application at startup so typos
+`shopStatus`, `stamina`, and `weeklies`. `cookie` covers expired redemption
+logins. An unknown type stops the application at startup so typos
 are caught early. The startup test notification always uses `priority`.
 
 Gotify receives outbound notifications; commands remain available through the

@@ -1,6 +1,6 @@
 const { t } = require("../../localization/index.js");
 const redemptionRequest = require("../redemption-request.js");
-const { isRedemptionLoginExpired, REDEMPTION_GAME_BIZ, savePendingCode } = redemptionRequest;
+const { isRedemptionLoginExpired, redemptionHttpFailure, REDEMPTION_GAME_BIZ, savePendingCode } = redemptionRequest;
 const { getLanguage } = require("../../gots/hoyolab-contexts/language.js");
 
 const GAME_BIZ = REDEMPTION_GAME_BIZ.tot;
@@ -14,7 +14,7 @@ const getGiftLanguage = () => {
 	return language.startsWith("zh-") ? language : language.split("-")[0];
 };
 
-const getRole = async (account) => {
+const getRole = async (account, { skipCookieRecovery = false } = {}) => {
 	const headers = {
 		Origin: "https://tot.hoyoverse.com",
 		Referer: "https://tot.hoyoverse.com/",
@@ -25,6 +25,7 @@ const getRole = async (account) => {
 		method: "GET",
 		responseType: "json",
 		throwHttpErrors: false,
+		context: { skipCookieRecovery },
 		searchParams: { t: Date.now(), game_biz: GAME_BIZ, region: REGION },
 		headers: { ...headers, "x-rpc-language": getLanguage() }
 	});
@@ -33,7 +34,7 @@ const getRole = async (account) => {
 		return {
 			success: false,
 			reason: roles.body?.message || t("Could not load the Tears of Themis character. Please try again later."),
-			loginExpired: Boolean(roles.body && isRedemptionLoginExpired(roles.body))
+			loginExpired: roles.statusCode === 401 || Boolean(roles.body && isRedemptionLoginExpired(roles.body))
 		};
 	}
 	const list = roles.body.data?.list;
@@ -46,7 +47,7 @@ const getRole = async (account) => {
 };
 
 const redeemCode = async (account, code, options) => {
-	const discovery = await getRole(account);
+	const discovery = await getRole(account, { skipCookieRecovery: true });
 	if (!discovery.success) {
 		if (discovery.loginExpired) {
 			await savePendingCode(GAME_BIZ, account, code);
@@ -83,7 +84,7 @@ const redeemCode = async (account, code, options) => {
 		return { success: false, alreadyRedeemed: true };
 	}
 	if (res.statusCode !== 200 || typeof res.body?.retcode !== "number") {
-		return { success: false, reason: t("Redemption request failed; will retry on the next run.") };
+		return { ...redemptionHttpFailure(res), reason: t("Redemption request failed; will retry on the next run.") };
 	}
 	return res.body.retcode === 0
 		? { success: true }

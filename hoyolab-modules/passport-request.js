@@ -22,6 +22,7 @@ const requestPassportRefresh = (url, cookie) => app.Got("HoYoLabPassport", {
 	throwHttpErrors: false,
 	body: JSON.stringify({ dst_token_types: [2, 4]}),
 	headers: { Cookie: cookie },
+	context: { skipCookieRecovery: true },
 	hooks: {
 		beforeRequest: [(options) => {
 			options.headers.ds = signPassportBody(options.body);

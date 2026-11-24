@@ -43,11 +43,10 @@ module.exports = class TearsOfThemis extends require("../template.js") {
 
 		let accountList = 0;
 		for (const account of accounts) {
-			const cookieData = account.cookie;
 			const ltuid = account.ltuid;
 			let discovery;
 			// Check-in only needs ltoken; missing redemption credentials must not break it.
-			if (/cookie_token_v2=/.test(cookieData)) {
+			if (/cookie_token_v2=/.test(account.cookie)) {
 				try {
 					discovery = await getRole(account);
 				}
@@ -74,7 +73,7 @@ module.exports = class TearsOfThemis extends require("../template.js") {
 				redemptionRoleAvailable: Boolean(role),
 				// Keep existing pending/completed/login cache keys across the UI identity change.
 				redemptionQueueAccount: { uid: ltuid, region: "Global" },
-				cookie: cookieData,
+				cookie: account.cookie,
 				redeemCode: account.redeemCode,
 				redeemCodeConfigured: account.redeemCodeConfigured,
 				game: {

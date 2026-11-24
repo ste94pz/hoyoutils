@@ -7,6 +7,7 @@ const { canRestoreRedemption, redeemWithRefresh, REDEMPTION_GAME_BIZ, wasRedeeme
 const DataCache = require("./cache.js");
 const CustomHoyoError = require("./error-messages.js");
 
+const REFRESHABLE_TOKENS = ["ltoken_v2", "cookie_token_v2"];
 const REFRESH_API = "https://sg-public-api.hoyoverse.com/account/ma-passport/token/getBySToken";
 
 const validateHilichurlBindingConsent = (bindCharacter, character, game) => {
@@ -47,6 +48,7 @@ module.exports = class HoyoLab {
 	/** @type {HoyoLab[]} */
 	static list = [];
 	static #cookieRefreshes = new Map();
+	static #renewedTokens = new WeakMap();
 	static webAPI = REFRESH_API;
 
 	constructor (name, config, defaults = {}) {
@@ -378,54 +380,70 @@ module.exports = class HoyoLab {
 		return cookie;
 	}
 
-	static async refreshCookieAccounts (cookie = null) {
-		const requestedLtuid = cookie ? parseCookie(cookie).ltuid_v2 : null;
-		if (cookie !== null && !requestedLtuid) {
-			return [];
-		}
-		const accounts = new Map();
-		for (const platform of HoyoLab.list) {
-			for (const account of platform.data) {
-				if (account.refreshCookie && (!requestedLtuid || account.ltuid === requestedLtuid)) {
-					accounts.set(account.ltuid, { account, platform });
-				}
+	static #findRefreshAccount (ltuid) {
+		for (let index = HoyoLab.list.length - 1; index >= 0; index--) {
+			const platform = HoyoLab.list[index];
+			const account = platform.data.findLast(item => item.ltuid === ltuid && item.refreshCookie);
+			if (account) {
+				return { account, platform };
 			}
 		}
+		return null;
+	}
 
-		const results = [];
-		for (const { account, platform } of accounts.values()) {
-			let refresh = HoyoLab.#cookieRefreshes.get(account.ltuid);
-			if (!refresh) {
-				// Share the whole refresh, including cookie propagation, across all callers.
-				refresh = Promise.resolve().then(() => HoyoLab.#refreshCookieAccount(account, platform))
-					.finally(() => HoyoLab.#cookieRefreshes.delete(account.ltuid));
-				HoyoLab.#cookieRefreshes.set(account.ltuid, refresh);
-			}
-			results.push(await refresh);
+	static async refreshStoredCookies (cookie) {
+		const ltuid = cookie && parseCookie(cookie).ltuid_v2;
+		const entry = ltuid && HoyoLab.#findRefreshAccount(ltuid);
+		if (!entry) {
+			return false;
+		}
+		let refresh = HoyoLab.#cookieRefreshes.get(ltuid);
+		if (!refresh) {
+			const { account, platform } = entry;
+			refresh = Promise.resolve().then(() => HoyoLab.#refreshCookieAccount(account, platform))
+				.finally(() => HoyoLab.#cookieRefreshes.delete(ltuid));
+			HoyoLab.#cookieRefreshes.set(ltuid, refresh);
+		}
+		return await refresh;
+	}
+
+	static async recoverRequestCookie (cookie) {
+		const sent = parseCookie(cookie);
+		const fields = REFRESHABLE_TOKENS.filter(key => Object.hasOwn(sent, key));
+		const entry = sent.ltuid_v2 && fields.length > 0 && HoyoLab.#findRefreshAccount(sent.ltuid_v2);
+		if (!entry) {
+			return null;
 		}
 
-		return results;
+		const pending = HoyoLab.#cookieRefreshes.get(sent.ltuid_v2);
+		if (pending) {
+			await pending;
+		}
+		// A different request may already have renewed the rejected tokens.
+		let tokens = HoyoLab.#renewedTokens.get(entry.account);
+		if (!tokens || fields.every(key => sent[key] === tokens[key])) {
+			if (pending || !await HoyoLab.refreshStoredCookies(cookie)) {
+				return null;
+			}
+			tokens = HoyoLab.#renewedTokens.get(entry.account);
+		}
+		if (!tokens || fields.every(key => sent[key] === tokens[key])) {
+			return null;
+		}
+
+		// Retain the request's cookie projection and unrelated fields.
+		for (const key of fields) {
+			sent[key] = tokens[key];
+		}
+		return stringifyCookie(sent);
 	}
 
 	static async #refreshCookieAccount (account, platform) {
-		const configuredAccounts = HoyoLab.list.flatMap(instance => instance.data);
-		const notificationAccount = {
-			ltuid: account.ltuid,
-			discord: account.discord,
-			allowedPlatforms: account.allowedPlatforms
-		};
-		const notificationAccounts = configuredAccounts
-			.filter(item => item.ltuid === account.ltuid)
-			.map(item => ({ discord: item.discord, allowedPlatforms: item.allowedPlatforms }));
 		try {
 			const result = await platform.updateCookie(account);
 			if (!result.success) {
-				app.Logger.warn("HoyoAuth", t `Could not refresh the cookie for account ${account.ltuid}: ${result.reason}`);
-				return {
-					account: notificationAccount,
-					accounts: notificationAccounts,
-					success: false
-				};
+				app.Logger.warn("HoyoAuth", t `Could not refresh the HoYoLAB cookie: ${result.reason}`);
+				return false;
 			}
 
 			for (const item of HoyoLab.list.flatMap(instance => [...instance.data, ...instance.accounts])) {
@@ -437,46 +455,31 @@ module.exports = class HoyoLab {
 						account_id_v2: cookie.ltuid_v2,
 						account_mid_v2: cookie.ltmid_v2
 					});
-					// Restore the user's preference now that redemption credentials are available.
 					if (Object.hasOwn(item, "redeemCodeConfigured")) {
 						item.redeemCode = item.redeemCodeConfigured;
 					}
 				}
 			}
+			HoyoLab.#renewedTokens.set(account, result.data);
 			const refreshedAt = new Date().toISOString();
-			app.Logger.log("HoyoAuth", t `Cookie refreshed for HoYoLAB account ${account.ltuid} at ${refreshedAt}.`);
+			app.Logger.log("HoyoAuth", t `HoYoLAB cookie refreshed at ${refreshedAt}.`);
 			try {
 				await app.Cache.set({ key: `hoyolab:cookie-refresh:${account.ltuid}:last-success`, value: refreshedAt });
 			}
 			catch {
-				// Recording the timestamp must not turn a successful refresh into a failure.
-				app.Logger.warn("HoyoAuth", t `Could not save the last successful cookie refresh time for HoYoLAB account ${account.ltuid}.`);
+				app.Logger.warn("HoyoAuth", t("Could not save the last successful HoYoLAB cookie refresh time."));
 			}
-
-			return {
-				account: notificationAccount,
-				accounts: notificationAccounts,
-				success: true
-			};
+			return true;
 		}
-		catch (e) {
-			app.Logger.error("HoyoAuth", t `Could not refresh the cookie for account ${account.ltuid}: ${e.message}`);
-			return {
-				account: notificationAccount,
-				accounts: notificationAccounts,
-				success: false
-			};
+		catch {
+			app.Logger.error("HoyoAuth", t("HoYoLAB cookie refresh request failed."));
+			return false;
 		}
-	}
-
-	static async refreshStoredCookies (cookie = null) {
-		const results = await HoyoLab.refreshCookieAccounts(cookie);
-		return results.some(result => result.success);
 	}
 
 	static hasRefreshCookie (cookie) {
 		const ltuid = cookie && parseCookie(cookie).ltuid_v2;
-		return Boolean(ltuid) && HoyoLab.list.some(platform => platform.data.some(account => account.ltuid === ltuid && account.refreshCookie));
+		return Boolean(ltuid && HoyoLab.#findRefreshAccount(ltuid));
 	}
 
 	update (account) {
@@ -723,8 +726,6 @@ module.exports = class HoyoLab {
 				message: t("Failed to update cookie"),
 				args: {
 					platform: this.name,
-					uid: accountData.ltuid,
-					region: accountData.region,
 					statusCode: res.statusCode
 				}
 			});
@@ -737,14 +738,11 @@ module.exports = class HoyoLab {
 				message: t("Failed to update cookie"),
 				args: {
 					platform: this.name,
-					uid: accountData.ltuid,
-					region: accountData.region,
-					retcode: res.body?.retcode,
-					reason: res.body?.message
+					retcode: typeof res.body?.retcode === "number" ? res.body.retcode : undefined
 				}
 			});
 
-			return { success: false, reason: res.body?.message ?? t("Invalid response") };
+			return { success: false, reason: t("Invalid response") };
 		}
 
 		const tokens = {};

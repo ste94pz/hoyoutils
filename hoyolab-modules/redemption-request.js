@@ -28,6 +28,10 @@ const isTemporaryFailure = (res) => res.statusCode !== 200
 	|| TEMPORARY_REDEMPTION_ERRORS.has(res.body.retcode)
 	|| isRedemptionLoginExpired(res.body);
 
+const redemptionHttpFailure = ({ statusCode }, onFailure = () => ({ success: false })) => statusCode === 401
+	? { success: false, loginExpired: true }
+	: onFailure();
+
 const accountKey = (gameBiz, account) => {
 	const identity = getRedemptionAccount(account);
 	return `${gameBiz}:${identity.region}:${identity.uid}`;
@@ -184,6 +188,7 @@ const redemptionRequest = async (options, { persist = false, profile = "HoYoLabD
 			try {
 				res = await app.Got(profile, {
 					...options,
+					context: { ...options.context, skipCookieRecovery: true },
 					[payloadKey]: { ...params, ...(params.t !== undefined && { t: Date.now() }) }
 				});
 			}
@@ -243,5 +248,6 @@ module.exports.REDEMPTION_GAME_BIZ = REDEMPTION_GAME_BIZ;
 module.exports.getRedemptionAccount = getRedemptionAccount;
 module.exports.getRedemptionCookieHash = getRedemptionCookieHash;
 module.exports.isRedemptionLoginExpired = isRedemptionLoginExpired;
+module.exports.redemptionHttpFailure = redemptionHttpFailure;
 module.exports.canRestoreRedemption = canRestoreRedemption;
 module.exports.redeemWithRefresh = redeemWithRefresh;

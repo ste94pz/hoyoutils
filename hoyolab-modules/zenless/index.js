@@ -50,7 +50,6 @@ module.exports = class ZenlessZoneZero extends require("../template.js") {
 		const accounts = this.data;
 
 		for (const account of accounts) {
-			const cookieData = account.cookie;
 			const ltuid = account.ltuid;
 
 			const { body, statusCode } = await app.Got("HoYoLabZZZGameRecordAppWebView", {
@@ -61,7 +60,7 @@ module.exports = class ZenlessZoneZero extends require("../template.js") {
 					uid: ltuid
 				},
 				headers: {
-					Cookie: cookieData
+					Cookie: account.cookie
 				}
 			});
 
@@ -156,7 +155,7 @@ module.exports = class ZenlessZoneZero extends require("../template.js") {
 					reservePoints: account.mimo?.reservePoints ?? 0,
 					lastRun: null
 				},
-				cookie: cookieData,
+				cookie: account.cookie,
 				allowedPlatforms: account.allowedPlatforms ?? null
 			});
 
