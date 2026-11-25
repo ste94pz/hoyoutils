@@ -194,6 +194,9 @@ AGENTS.md
 
 # Misc
 /config.json5
+/config/
+secrets.json5
+.hoyoutils-secrets*
 types.js
 bun.lockb
 

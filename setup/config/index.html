@@ -374,6 +374,9 @@
 
                 <label for="honkaiCookie" data-i18n="Cookie:">Cookie:</label>
                 <input type="text" id="honkaiCookie" placeholder="">
+                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                    <input type="text" data-cookie-key>
+                </label>
             </div>
         </div>
     </div>
@@ -394,6 +397,9 @@
 
                 <label for="tearsCookie" data-i18n="Cookie:">Cookie:</label>
                 <input type="text" id="tearsCookie" placeholder="">
+                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                    <input type="text" data-cookie-key>
+                </label>
                 <label for="tearsredeemCode" data-i18n="redeemCode:">redeemCode:</label>
                 <select id="tearsredeemCode">
                     <option value="false" data-i18n="false">false</option>
@@ -419,6 +425,9 @@
 
                 <label for="genshinCookie" data-i18n="Genshin Impact Cookie:">Genshin Impact Cookie:</label>
                 <input type="text" id="genshinCookie" placeholder="">
+                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                    <input type="text" data-cookie-key>
+                </label>
 
                 <label for="genshinCharacterRegion" data-i18n="Character server (optional):">Character server (optional):</label>
                 <select id="genshinCharacterRegion" data-character-region>
@@ -566,6 +575,9 @@
 
                 <label for="starrailCookie" data-i18n="Honkai: Star Rail Cookie:">Honkai: Star Rail Cookie:</label>
                 <input type="text" id="starrailCookie" placeholder="">
+                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                    <input type="text" data-cookie-key>
+                </label>
 
                 <label for="starrailCharacterRegion" data-i18n="Character server (optional):">Character server (optional):</label>
                 <select id="starrailCharacterRegion" data-character-region>
@@ -685,6 +697,9 @@
 
                 <label for="zenlessCookie" data-i18n="Zenless Zone Zero Cookie:">Zenless Zone Zero Cookie:</label>
                 <input type="text" id="zenlessCookie" placeholder="">
+                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                    <input type="text" data-cookie-key>
+                </label>
 
                 <label for="zenlessCharacterRegion" data-i18n="Character server (optional):">Character server (optional):</label>
                 <select id="zenlessCharacterRegion" data-character-region>
@@ -841,6 +856,10 @@
             statusElement.classList.add(isError ? 'status-error' : 'status-success');
         }
 
+        let importedCookies;
+        let importedPlatforms = {};
+        let extraPlatforms = [];
+
         function populateFormFromConfig(config) {
             if (!config || typeof config !== 'object') {
                 throw importError('Invalid configuration file.');
@@ -853,6 +872,7 @@
             applyPlatformConfig(config.platforms);
             applyCronConfig(config.crons);
             applyAccountConfig(config.accounts);
+            importedCookies = config.cookies;
             recalculateAccountNumbers();
         }
 
@@ -868,14 +888,17 @@
         }
 
         function applyPlatformConfig(platforms) {
-            const platformByType = {};
-            if (Array.isArray(platforms)) {
-                platforms.forEach(function (platform) {
-                    if (platform && platform.type) {
-                        platformByType[platform.type] = platform;
-                    }
-                });
+            const platformByType = Object.create(null);
+            extraPlatforms = [];
+            for (const platform of Array.isArray(platforms) ? platforms : []) {
+                if (!platform || !['discord', 'telegram', 'webhook', 'gotify'].includes(platform.type)) continue;
+                if (platformByType[platform.type]) {
+                    extraPlatforms.push(platform);
+                } else {
+                    platformByType[platform.type] = platform;
+                }
             }
+            importedPlatforms = platformByType;
 
             const discord = platformByType.discord || {};
             setBooleanSelectValue(document.getElementById('discordActive'), discord.active);
@@ -1138,21 +1161,32 @@
             }
         }
 
+        function fillAccountCookie(accountElement, entry) {
+            setInputValue(accountElement.querySelector('input[id*="Cookie"]'), entry.cookie);
+            setInputValue(accountElement.querySelector('[data-cookie-key]'), entry.cookieKey);
+        }
+
+        function readAccountCookie(accountElement) {
+            const cookie = accountElement.querySelector('input[id*="Cookie"]')?.value;
+            const cookieKey = accountElement.querySelector('[data-cookie-key]')?.value;
+            return { ...(cookie && { cookie }), ...(cookieKey && { cookieKey }) };
+        }
+
         function fillHonkaiAccount(accountElement, data) {
             const entry = data || {};
-            setInputValue(accountElement.querySelector('input[id*="honkaiCookie"]'), entry.cookie);
+            fillAccountCookie(accountElement, entry);
         }
 
         function fillTearsAccount(accountElement, data) {
             const entry = data || {};
-            setInputValue(accountElement.querySelector('input[id*="tearsCookie"]'), entry.cookie);
+            fillAccountCookie(accountElement, entry);
             setBooleanSelectValue(accountElement.querySelector('select[id*="tearsredeemCode"]'), entry.redeemCode, 'manual');
         }
 
         function fillCharacterAccount(accountElement, entry) {
             setInputValue(accountElement.querySelector('[data-character-uid]'), entry.character?.uid);
             setInputValue(accountElement.querySelector('[data-character-region]'), entry.character?.region);
-            setInputValue(accountElement.querySelector('input[id*="Cookie"]'), entry.cookie);
+            fillAccountCookie(accountElement, entry);
             setBooleanSelectValue(accountElement.querySelector('select[id*="redeemCode"]'), entry.redeemCode);
             setBooleanSelectValue(accountElement.querySelector('select[id*="dailiesCheck"]'), entry.dailiesCheck);
             setBooleanSelectValue(accountElement.querySelector('select[id*="staminaCheck"]'), entry.stamina?.check);
@@ -1316,6 +1350,21 @@
             };
         }
 
+        function platformIds() {
+            const ids = new Set([...Object.values(importedPlatforms), ...extraPlatforms].map(platform => platform.id));
+            const defaults = { discord: 1, telegram: 2, webhook: 3, gotify: 4 };
+            for (const [type, defaultId] of Object.entries(defaults)) {
+                const importedId = importedPlatforms[type]?.id;
+                let id = importedId ?? defaultId;
+                if (importedId === undefined) {
+                    while (ids.has(id)) id++;
+                    ids.add(id);
+                }
+                defaults[type] = id;
+            }
+            return defaults;
+        }
+
         function generateConfig() {
             try {
                 document.querySelectorAll('.account').forEach(readCharacterSelection);
@@ -1341,7 +1390,13 @@
                 alert(t('Gotify priority must be a whole number.'));
                 return;
             }
+            const ids = platformIds();
+            const discordToken = document.getElementById('discordToken').value;
+            const telegramToken = document.getElementById('telegramToken').value;
+            const webhookUrl = document.getElementById('webhookUrl').value;
+            const gotifyToken = document.getElementById('gotifyToken').value;
             const config = {
+                ...(importedCookies && { cookies: importedCookies }),
                 loglevel: 'info',
                 language: document.getElementById('language').value || 'en-us',
                 userAgent: 'Custom fork of HoyoLabAuto: github.com/torikushiii/hoyolab-auto',
@@ -1354,43 +1409,44 @@
                 },
                 platforms: [
                     {
-                        id: 1,
+                        id: ids.discord,
                         active: document.getElementById('discordActive').value === 'true',
                         type: 'discord',
                         botId: document.getElementById('discordBotId').value || document.getElementById('discordBotId').placeholder,
-                        token: document.getElementById('discordToken').value || document.getElementById('discordToken').placeholder,
+                        ...(discordToken && { token: discordToken }),
                     },
                     {
-                        id: 2,
+                        id: ids.telegram,
                         active: document.getElementById('telegramActive').value === 'true',
                         type: 'telegram',
                         chatId: parseInt(document.getElementById('telegramChatId').value) || document.getElementById('telegramChatId').placeholder,
-                        token: document.getElementById('telegramToken').value || document.getElementById('telegramToken').placeholder,
+                        ...(telegramToken && { token: telegramToken }),
                         disableNotification: document.getElementById('disableNotification').value === 'true',
                         mode: telegramMode,
                         ...(hasTelegramWebhook && {
                             webhook: {
                                 host: telegramWebhookHost || '127.0.0.1',
                                 port: Number(telegramWebhookPort || 8787),
-                                secretToken: telegramWebhookSecret,
+                                ...(telegramWebhookSecret && { secretToken: telegramWebhookSecret }),
                             },
                         }),
                     },
                     {
-                        id: 3,
+                        id: ids.webhook,
                         active: document.getElementById('webhookActive').value === 'true',
                         type: 'webhook',
-                        url: document.getElementById('webhookUrl').value || document.getElementById('webhookUrl').placeholder,
+                        ...(webhookUrl && { url: webhookUrl }),
                     },
                     {
-                        id: 4,
+                        id: ids.gotify,
                         active: document.getElementById('gotifyActive').value === 'true',
                         type: 'gotify',
                         url: document.getElementById('gotifyUrl').value || document.getElementById('gotifyUrl').placeholder,
-                        token: document.getElementById('gotifyToken').value || document.getElementById('gotifyToken').placeholder,
+                        ...(gotifyToken && { token: gotifyToken }),
                         priority: gotifyPriority,
                         ...(gotifyPriorities && { priorities: gotifyPriorities }),
-                    }
+                    },
+                    ...extraPlatforms
                 ],
                 crons: exportCronConfig(),
                 accounts: [
@@ -1446,7 +1502,7 @@
             zenlessAccounts.forEach(accountElement => {
                 const weekliesCheck = accountElement.querySelector('select[id*="zenlessweekliesCheck"]').value;
                 const accountData = {
-                    cookie: accountElement.querySelector('input[id*="zenlessCookie"]').value || '',
+                    ...readAccountCookie(accountElement),
                     ...readCharacterSelection(accountElement),
                     redeemCode: accountElement.querySelector('select[id*="zenlessredeemCode"]').value === 'true',
                     shopStatus: accountElement.querySelector('select[id*="zenlessshopStatus"]').value === 'true',
@@ -1464,7 +1520,7 @@
             const honkaiAccounts = document.querySelectorAll('#honkaiaccounts .account');
             honkaiAccounts.forEach(accountElement => {
                 const accountData = {
-                    cookie: accountElement.querySelector('input[id*="honkaiCookie"]').value || '',
+                    ...readAccountCookie(accountElement),
                 };
                 config.accounts[0].data.push(accountData);
             });
@@ -1473,7 +1529,7 @@
             const tearsAccounts = document.querySelectorAll('#tearsaccounts .account');
             tearsAccounts.forEach(accountElement => {
                 const accountData = {
-                    cookie: accountElement.querySelector('input[id*="tearsCookie"]').value || '',
+                    ...readAccountCookie(accountElement),
                     ...(accountElement.querySelector('select[id*="tearsredeemCode"]').value !== 'manual' && {
                         redeemCode: accountElement.querySelector('select[id*="tearsredeemCode"]').value === 'true',
                     }),
@@ -1493,7 +1549,6 @@
         }
 
         function extractAccountData(accountElement, isGenshin) {
-            const cookieElement = accountElement.querySelector('input[placeholder=""]');
             const redeemCodeElement = accountElement.querySelector('select[id*="redeemCode"]');
             const dailiesCheckElement = accountElement.querySelector('select[id*="dailiesCheck"]');
             const weekliesCheckElement = accountElement.querySelector('select[id*="weekliesCheck"]');
@@ -1511,7 +1566,6 @@
                 realmPersistent = realmPersistentElement ? realmPersistentElement.value === 'true' : false;
             }
 
-            const cookie = cookieElement ? cookieElement.value : '';
             const redeemCode = redeemCodeElement ? redeemCodeElement.value === 'true' : false;
             const dailiesCheck = dailiesCheckElement ? dailiesCheckElement.value === 'true' : false;
             const weekliesCheck = weekliesCheckElement ? weekliesCheckElement.value === 'true' : false;
@@ -1525,7 +1579,7 @@
 
             const accountData = {
                 ...readCharacterSelection(accountElement),
-                cookie: cookie,
+                ...readAccountCookie(accountElement),
                 redeemCode: redeemCode,
                 dailiesCheck: dailiesCheck,
                 weekliesCheck: weekliesCheck,

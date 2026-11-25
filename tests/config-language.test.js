@@ -99,6 +99,38 @@ const roundTrip = async (setup, input) => {
 	return JSON5.parse(await setup.exportedText());
 };
 
+test("setup preserves migrated cookie keys and the platform IDs used by the secrets file", async () => {
+	const setup = createSetup();
+	const accounts = ["honkai", "termis", "genshin", "starrail", "zenless"].map(type => ({
+		type,
+		data: [{ cookieKey: type }]
+	}));
+	const platforms = [
+		{
+			id: 1,
+			type: "telegram",
+			active: true,
+			chatId: 123,
+			mode: "webhook",
+			webhook: { host: "127.0.0.1", port: 8787 }
+		},
+		{ id: 2, type: "telegram", active: false },
+		{ id: 4, type: "webhook", active: true }
+	];
+	const exported = await roundTrip(setup, JSON5.stringify({ accounts, platforms }));
+	assert.deepEqual(exported.accounts.map(({ type, data }) => [type, data[0].cookieKey, data[0].cookie]),
+		accounts.map(({ type }) => [type, type, undefined]));
+	assert.equal(new Set(exported.platforms.map(platform => platform.id)).size, exported.platforms.length);
+	for (const platform of platforms) {
+		const actual = exported.platforms.find(entry => entry.id === platform.id);
+		assert.equal(actual.type, platform.type);
+		assert.equal(actual.active, platform.active);
+		assert.equal(actual.token, undefined);
+		assert.equal(actual.url, undefined);
+		assert.equal(actual.webhook?.secretToken, undefined);
+	}
+});
+
 test("setup round-trips explicit and omitted Zenless weekly reminder settings", async () => {
 	const setup = createSetup();
 	const data = [

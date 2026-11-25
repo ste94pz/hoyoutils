@@ -73,12 +73,13 @@ Existing configurations and `data/cache.json` remain compatible. Stop the old
 worker before switching to HoYoUtils.
 
 [Full installation and upgrades](docs/INSTALLATION.md) ·
+[Separate secrets file](docs/INSTALLATION.md#separate-secrets-file) ·
 [Cookies and refresh](docs/AUTHENTICATION.md) ·
 [Character selection](docs/CHARACTERS.md)
 
 ## Docker
 
-Configure `config.json5`, prepare writable `data/` and `logs/` directories, then
+Prepare `config/config.json5` and writable `config/`, `data/` and `logs/` directories, then
 run `make build` and `make up`. The default builds this checkout locally as
 `ghcr.io/ste94pz/hoyoutils:local`. Published versioned images can be selected
 explicitly after release publication.

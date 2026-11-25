@@ -35,10 +35,7 @@ module.exports = class Platform {
 		this.#url = config.url ?? null;
 		if (name === "webhook" && this.#url && !WEBHOOK_REGEX.test(this.#url)) {
 			throw new app.Error({
-				message: t("Invalid URL provided for Webhook Platform."),
-				args: {
-					url: this.#url
-				}
+				message: t("Invalid URL provided for Webhook Platform.")
 			});
 		}
 

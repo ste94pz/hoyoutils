@@ -3,16 +3,15 @@
 [Documentation index](README.md) · [HoYoUtils](../README.md)
 
 Install Docker with the Compose v2 plugin. Use a checkout of this repository and
-create `config.json5` as described in [installation](INSTALLATION.md).
-The Compose service is `instance`. Host configuration, cache and logs retain
-their paths: `./config.json5`, `./data`, `./logs` mounted under `/app`.
-Create config.json5 as a file before starting; a missing bind source can become
-a directory. Set `CONFIG_PATH` only for custom deployments and adjust its mount.
+create `config/config.json5` as described in [installation](INSTALLATION.md).
+The Compose service is `instance`, and mounts `./config`, `./data` and
+`./logs` under `/app`. Create the configuration directory before starting.
 
 ## Local build (available before repository/GHCR migration)
 
 ```bash
 mkdir -p data logs
+mkdir -p -m 700 config
 make build
 make up
 ```
@@ -51,14 +50,16 @@ docker compose run --rm --no-deps --entrypoint id instance
 ```
 
 Grant that UID/GID access to `data` and `logs` using ownership or an appropriate
-ACL, and read access to config.json5 (including traversal of its parent folder).
+ACL. Grant the container UID ownership of the configuration directory and its
+files so it can migrate credentials on startup.
 For example, replace the placeholders below with the reported numeric values:
 
 ```bash
 sudo chown -R <container-uid>:<container-gid> data logs
 sudo chmod -R u+rwX,go-rwx data logs
-sudo chown <container-uid>:<container-gid> config.json5
-sudo chmod 600 config.json5
+sudo chown <container-uid>:<container-gid> config config/config.json5
+sudo chmod 700 config
+sudo chmod 600 config/config.json5
 ```
 
 Choose an ACL instead if the host user also needs access. Avoid world-writable
@@ -74,6 +75,24 @@ mount, including any user namespace mapping. Share a data directory only
 when both environments see the same lock inode and the mount supports
 `flock` across them. Keep the lock file in place during migration and rollback.
 See [cache writer lock requirements](INSTALLATION.md#cache-writer-lock).
+
+## Configuration directory
+
+The configuration mount must be a writable directory so HoYoUtils can publish
+`config.json5` and its sibling `secrets.json5` atomically. Upgrading from the
+single-file mount requires moving the existing file into that directory before
+starting the new container:
+
+```bash
+mkdir -p -m 700 config
+mv -n config.json5 config/config.json5
+```
+
+For an existing `secrets.json5`, move it beside the config file and grant the
+container UID ownership with mode `600`. HoYoUtils migrates inline credentials
+at startup only when the secrets file is absent. For a custom deployment,
+mount the parent directory and set `CONFIG_PATH` to the configuration file
+inside the container. Include both files in private configuration backups.
 
 ## Published images (after manual publication)
 
@@ -97,8 +116,8 @@ for linux/amd64 and linux/arm64.
    its original directory, stop the old deployment (`docker compose down`) or
    stop the existing non-Docker worker. Also disable any external supervisor
    that would restart that worker during migration.
-2. Back up config.json5, data/ (including cache.json) and logs/ privately while
-   stopped. Retain them in the original directory, or copy them with permissions
+2. Back up both configuration files, data/ (including cache.json) and logs/
+   privately while stopped. Retain them in the original directory, or copy them with permissions
    preserved into the new checkout. Do not use `down -v` or delete the cache.
 3. Review configuration and permissions, then build HoYoUtils locally or choose
    an actually published version. Start only one worker for the same accounts

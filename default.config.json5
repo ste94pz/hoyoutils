@@ -1,4 +1,5 @@
 {
+    // See docs/INSTALLATION.md for automatic or manual migration to secrets.json5.
     loglevel: 'info',
     language: 'en-us', // Software and HoYoLAB language (lowercase)
     userAgent: 'Custom fork of HoyoLabAuto: github.com/torikushiii/hoyolab-auto',

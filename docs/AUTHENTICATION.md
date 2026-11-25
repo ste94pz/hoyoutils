@@ -17,12 +17,12 @@ applies to game login during startup. For redemption, see the
 [redemption guide](REDEMPTION.md).
 
 Legacy `crons.updateCookie` and `update-cookie` entries in cron lists are
-ignored. Without `stoken`, replace rejected credentials in the configuration.
+ignored. Without `stoken`, replace rejected credentials in `secrets.json5`.
 
 A successful refresh updates both tokens in memory across games sharing the
-HoYoLAB account. A failed refresh leaves the current cookies unchanged. Neither
-`config.json5` nor `stoken` is updated, so each restart loads the configured
-cookies again. Only one game entry needs `stoken` for a shared HoYoLAB account.
+HoYoLAB account. A failed refresh leaves the current cookies unchanged. Each
+restart loads the originally configured cookies again. Only one game entry
+needs `stoken` for a shared HoYoLAB account.
 Concurrent refresh attempts for that account share one request within one
 process. Successful refreshes log the UTC timestamp. The latest success time
 is also saved in `data/cache.json` under
@@ -37,13 +37,11 @@ only needed to obtain credentials for on-demand refresh.
 
 ### Sharing one cookie across games
 
-If several games use the same HoYoLAB login, you can define the cookie once in a
-top-level `cookies` list and point each account entry at it with `cookieKey`:
+If several games use the same HoYoLAB login, define the cookie once in the
+`cookies` map in `secrets.json5` and point each game entry at it with
+`cookieKey`. See the [secrets file layout](INSTALLATION.md#separate-secrets-file).
 
 ```json5
-cookies: {
-    main: 'your cookie here',
-},
 accounts: [
     {
         id: 3,
@@ -59,6 +57,6 @@ accounts: [
 ],
 ```
 
-A `cookie` set directly on an entry always takes priority over `cookieKey`, so
-existing configs keep working unchanged. If `cookieKey` does not match any entry
-in `cookies`, a warning is logged and that account is skipped.
+On Unix-like systems, migration replaces a nonempty inline `cookie` with a
+reference to that cookie. On Windows, add the reference when moving the cookie
+manually. If a `cookieKey` cannot be resolved, startup stops.

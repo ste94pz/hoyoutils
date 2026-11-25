@@ -124,7 +124,7 @@ Run these commands in Bash and replace the example hostname.
 
 ```bash
 read -rsp 'Telegram bot token: ' telegram_bot_token; printf '\n'
-read -rsp 'Webhook secret from config.json5: ' telegram_webhook_secret; printf '\n'
+read -rsp 'Webhook secret from secrets.json5: ' telegram_webhook_secret; printf '\n'
 telegram_webhook_url=https://bot.example.com/telegram/webhook
 
 telegram_bot_api() {

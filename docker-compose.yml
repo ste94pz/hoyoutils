@@ -10,8 +10,13 @@ services:
     container_name: hoyolab-auto
     network_mode: bridge
     volumes:
-      - ./config.json5:/app/config.json5:ro
+      - type: bind
+        source: ./config
+        target: /app/config
+        bind:
+          create_host_path: false
       - ./data:/app/data
       - ./logs:/app/logs
     environment:
+      CONFIG_PATH: /app/config/config.json5
       TZ: ${TZ:-Asia/Shanghai}

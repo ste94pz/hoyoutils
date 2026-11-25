@@ -45,7 +45,7 @@ selected after compatibility review, rather than merged automatically.
 
 | Symptom | Check |
 | --- | --- |
-| Missing configuration | Create config.json5 or set CONFIG_PATH; for Docker verify a file is mounted at /app/config.json5 |
+| Missing configuration | Create config.json5 or set CONFIG_PATH; for Docker verify the directory contains /app/config/config.json5 |
 | Authentication alert | Replace the affected cookie; successful check-in does not validate redemption tokens |
 | Missing _MHYUUID | Acquire a fresh browser cookie for HSR/ZZZ redemption; other operations may still work |
 | Notes error 10102 | Enable Realtime Notes in the Genshin Battle Chronicle privacy settings yourself |

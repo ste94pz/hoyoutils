@@ -8,6 +8,12 @@
 AGENTS.md
 node_modules
 config.json5
+**/config.json5
+config/
+secrets.json5
+**/secrets.json5
+.hoyoutils-secrets*
+**/.hoyoutils-secrets*
 config.js.bak
 .env
 .env.*

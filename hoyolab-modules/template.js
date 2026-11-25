@@ -101,7 +101,7 @@ module.exports = class HoyoLab {
 				});
 			}
 
-			if (account.cookie.length === 0) {
+			if (!account.cookie) {
 				// this will just skip the account if there is no cookie provided
 				continue;
 			}

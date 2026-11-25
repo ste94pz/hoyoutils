@@ -50,6 +50,74 @@
    npm start
    ```
 
+### Separate secrets file
+
+HoYoUtils stores HoYoLAB cookies (including `stoken`), Discord, Telegram and
+Gotify tokens, Discord webhook URLs and Telegram webhook secrets in
+`secrets.json5`. It always uses the directory containing `config.json5`,
+including when the configuration is selected with `CONFIG_PATH`. Set that
+variable to an absolute path for a config outside the checkout.
+
+On Unix-like systems, startup automatically migrates a legacy configuration
+with inline or shared cookies or platform credentials when `secrets.json5`
+is absent. The application writes the secrets with mode `600` before replacing
+the main file. Migration requires a writable directory that supports hard
+links and a regular configuration file without links. It preserves parsed
+settings, rewrites JSON5 without comments and removes credential placeholders.
+A config with only placeholders starts without creating or rewriting files,
+provided that no active platform or cookie reference requires credentials.
+
+Edit both files with HoYoUtils stopped. In the main file, each migrated account
+cookie becomes a `cookieKey` reference. Notification platform settings stay in
+the main file, and credentials in `secrets.json5` use the corresponding numeric
+platform IDs. For example, the secrets file might contain:
+
+```json5
+{
+    cookies: {
+        'account-1': 'your full HoYoLAB cookie',
+    },
+    platforms: {
+        '1': { token: 'your Discord bot token' },
+        '2': { token: 'your Telegram bot token', webhook: { secretToken: 'your webhook secret' } },
+        '3': { url: 'https://discord.com/api/webhooks/123/your-webhook-token' },
+        '4': { token: 'your Gotify application token' },
+    },
+}
+```
+
+Startup stops if secrets cannot be protected, loaded or migrated, or when a
+credential reference cannot be resolved. If `secrets.json5` already exists,
+any credential fields left in the configuration block startup, even if their
+values match. If migration stopped after writing the secrets file, complete
+the separation manually. Check the saved values, replace inline cookies with
+their `cookieKey` references and remove the remaining credential fields from
+the main file. On Unix-like systems other than Linux, an abrupt shutdown during
+migration can leave an empty
+`.hoyoutils-secrets.lockdir`. Remove that directory only while every HoYoUtils
+process using the configuration is stopped, then retry.
+
+Keep the configuration directory private and back up both files together.
+See the [Docker configuration layout](DOCKER.md#configuration-directory).
+
+#### Manual setup on Windows
+
+1. With HoYoUtils stopped, create `secrets.json5` beside `config.json5` on
+   NTFS. In the file's **Properties → Security → Advanced**, disable inherited
+   permissions and give the Windows account that runs HoYoUtils access.
+   Remove entries that give other users access. Apply the same protection to
+   the legacy configuration while it still contains credentials.
+2. Move shared cookies into `cookies` in the secrets file. Move each inline
+   cookie there under a chosen key, and set `cookieKey` in the corresponding
+   account entry. Move the platform credentials using their existing numeric
+   IDs as in the example above.
+3. Remove the shared `cookies` map, inline `cookie` fields, and platform
+   credential fields from `config.json5`, including empty fields and template
+   placeholders. Keep each platform's other settings in the main file.
+
+HoYoUtils checks the file and its credential references at startup. Managing
+and checking the NTFS access list remains a manual step.
+
 ### Logging
 
 Console logs include a date and time when you start HoYoUtils manually. When
@@ -106,6 +174,7 @@ project-root/
 │   └── README.md     # Cache documentation
 ├── logs/             # Application logs (if logging is enabled)
 ├── config.json5      # Your configuration file
+├── secrets.json5     # Created when migrating credentials
 └── ...
 ```
 
@@ -155,7 +224,7 @@ node convert.js
 ## Upgrading to HoYoUtils
 
 Existing config keys, account types (including `termis`), cookieKey references,
-API identifiers and cache keys are preserved. Keep config.json5, data/ and logs/;
+API identifiers and cache keys are preserved. Keep config.json5, secrets.json5 (if present), data/ and logs/;
 stop the old process before starting HoYoUtils with the same accounts/cache.
 Back up those files privately before upgrading. Use `npm ci` after updating the
 source. No cache reset or config rename is required for this rebranding.
