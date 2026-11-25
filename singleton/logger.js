@@ -3,8 +3,25 @@ const { t } = require("../localization/index.js");
 const { createLogger, format, transports, addColors } = require("winston");
 const { combine, colorize, timestamp, printf } = format;
 const chalk = require("chalk");
+const { fstatSync } = require("node:fs");
 const util = require("node:util");
 const redactHttp = require("../object/redact-http.js");
+
+const isJournalStream = (fd) => {
+	const journalStream = process.env.JOURNAL_STREAM;
+	if (!journalStream) {
+		return false;
+	}
+
+	// A child process can inherit JOURNAL_STREAM after its output is redirected.
+	try {
+		const { dev, ino } = fstatSync(fd, { bigint: true });
+		return journalStream === `${dev}:${ino}`;
+	}
+	catch {
+		return false;
+	}
+};
 
 class Logger {
 	constructor (config) {
@@ -17,9 +34,13 @@ class Logger {
 			}
 		};
 
-		this.logFormat = printf(({ level, message, timestamp }) => {
+		const stderrLevels = ["error"];
+		const stdoutIsJournal = isJournalStream(1);
+		const stderrIsJournal = isJournalStream(2);
+		this.logFormat = printf(({ level, message, timestamp, [Symbol.for("level")]: logLevel }) => {
 			const sendTarget = `<${level}:${chalk.gray(message.type)}> ${message.text}`;
-			return redactHttp(`${chalk.magenta(timestamp)} ${sendTarget}`);
+			const journalStream = stderrLevels.includes(logLevel) ? stderrIsJournal : stdoutIsJournal;
+			return redactHttp(journalStream ? sendTarget : `${chalk.magenta(timestamp)} ${sendTarget}`);
 		});
 
 		this.winstonLogger = createLogger({
@@ -36,7 +57,7 @@ class Logger {
 			),
 			transports: [
 				new transports.Console({
-					stderrLevels: ["error"],
+					stderrLevels,
 					colorize: true
 				}),
 				new transports.File({

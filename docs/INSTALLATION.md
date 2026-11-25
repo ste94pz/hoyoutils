@@ -50,6 +50,13 @@
    npm start
    ```
 
+### Logging
+
+Console logs include a date and time when you start HoYoUtils manually. When
+systemd identifies an output stream as connected to the journal, HoYoUtils
+uses the journal's timestamp for that stream. Entries in `logs/combined.log`
+and `logs/error.log` always include a timestamp.
+
 ### Language
 
 The Node.js application defaults to `en-us`. Set the top-level `language` option
