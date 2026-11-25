@@ -330,9 +330,18 @@ test("manual ToT failures offer the official page with an encoded code and no ot
 
 test("Telegram ToT account selection, code input and redemption use the real controller offline", async (t) => {
 	const harness = await setupManual(t);
-	// Use real conversation methods with simulated delivery/input, without polling Telegram.
-	const telegram = Object.create(Telegram.prototype);
-	telegram.messageListeners = [];
+	const previousPlatforms = [...Telegram.list];
+	const telegram = new Telegram({
+		id: 2,
+		token: "123:synthetic-bot-token",
+		chatId: 42,
+		mode: "webhook",
+		webhook: { secretToken: "synthetic_webhook_secret" }
+	});
+	t.after(() => {
+		telegram.destroy();
+		Telegram.list.splice(0, Telegram.list.length, ...previousPlatforms);
+	});
 	const sent = [];
 	telegram.send = async (message, options) => sent.push({ message, options });
 	await telegram.handleCommand({ command: "redeem", args: []});
@@ -341,10 +350,12 @@ test("Telegram ToT account selection, code input and redemption use the real con
 	assert.equal(sent[0].options.reply_markup.inline_keyboard[0][0].text,
 		`(Global) ToT - (${role.game_uid}) ${role.nickname}`);
 	harness.replies.push(roleReply(), { body: { retcode: 0 } });
-	const completion = telegram.handleMessage({ callback_query: { data: callback, from: { id: 42 } } });
+	const chat = { id: 42 };
+	const from = { id: 42 };
+	const completion = telegram.handleMessage({ callback_query: { data: callback, from, message: { chat } } });
 	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(telegram.messageListeners.length, 1);
-	await telegram.messageListeners[0]({ message: { from: { id: 42 }, text: code.code } });
+	await telegram.processMessageUpdates([{ message: { chat, from, text: code.code } }]);
 	await completion;
 	assert.equal(sent.at(-1).message, `Successfully redeemed code: ${code.code}`);
 	assert.equal(telegram.messageListeners.length, 0);

@@ -246,7 +246,7 @@ test("internal fixed schedules ignore legacy strings and reject schedule objects
 	}
 });
 
-test("setup exports imported advanced cron settings and clears them on a new import", () => {
+test("setup round-trips advanced cron and Telegram webhook settings", () => {
 	const html = fs.readFileSync(path.join(__dirname, "../setup/config/index.html"), "utf8");
 	const elements = new Map();
 	const parseElements = (markup) => {
@@ -287,13 +287,22 @@ test("setup exports imported advanced cron settings and clears them on a new imp
 		futureOption: { keep: true }
 	};
 	context.applyCronConfig({ ...crons, giftCodeRedeem: "0 */3 * * *" });
+	const webhook = { host: "0.0.0.0", port: 9876, secretToken: "synthetic_webhook_secret" };
+	context.applyPlatformConfig([{ type: "telegram", mode: "webhook", chatId: -42, webhook }]);
 	context.generateConfig();
+	const telegram = () => exported.platforms.find(platform => platform.type === "telegram");
+	assert.equal(telegram().mode, "webhook");
+	assert.equal(telegram().chatId, -42);
+	assert.deepEqual(telegram().webhook, webhook);
 	for (const [key, value] of Object.entries(crons)) {
 		assert.deepEqual(exported.crons[key], value);
 	}
 	assert.equal(Object.hasOwn(exported.crons, "giftCodeRedeem"), false);
 	context.applyCronConfig({});
+	context.applyPlatformConfig([{ type: "telegram", chatId: 42 }]);
 	context.generateConfig();
+	assert.equal(telegram().mode, "polling");
+	assert.equal(Object.hasOwn(telegram(), "webhook"), false);
 	assert.equal(exported.crons.expedition.mode, "cron");
 	assert.equal(Object.hasOwn(exported.crons, "futureOption"), false);
 	context.applyCronConfig({ checkIn: "0 0 3 * * *" });

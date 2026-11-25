@@ -263,6 +263,19 @@
         <label for="telegramToken" data-i18n="Telegram Bot Token:">Telegram Bot Token:</label>
         <input type="text" id="telegramToken" placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11">
 
+        <label for="telegramMode" data-i18n="Telegram update mode">Telegram update mode</label>
+        <select id="telegramMode">
+            <option value="polling">Polling</option>
+            <option value="webhook">Webhook</option>
+        </select>
+
+        <label for="telegramWebhookHost" data-i18n="Telegram webhook listen address">Telegram webhook listen address</label>
+        <input type="text" id="telegramWebhookHost" placeholder="127.0.0.1">
+        <label for="telegramWebhookPort" data-i18n="Telegram webhook port">Telegram webhook port</label>
+        <input type="number" id="telegramWebhookPort" min="1" max="65535" placeholder="8787">
+        <label for="telegramWebhookSecret" data-i18n="Telegram webhook secret token">Telegram webhook secret token</label>
+        <input type="password" id="telegramWebhookSecret" autocomplete="off">
+
         <label for="disableNotification" data-i18n="Disable Telegram Notification:">Disable Telegram Notification:</label>
         <select id="disableNotification">
             <option value="select" data-i18n="Select option">Select option</option>
@@ -874,6 +887,10 @@
             setInputValue(document.getElementById('telegramChatId'), telegram.chatId);
             setInputValue(document.getElementById('telegramToken'), telegram.token);
             setBooleanSelectValue(document.getElementById('disableNotification'), telegram.disableNotification);
+            document.getElementById('telegramMode').value = telegram.mode === 'webhook' ? 'webhook' : 'polling';
+            setInputValue(document.getElementById('telegramWebhookHost'), telegram.webhook?.host);
+            setInputValue(document.getElementById('telegramWebhookPort'), telegram.webhook?.port);
+            setInputValue(document.getElementById('telegramWebhookSecret'), telegram.webhook?.secretToken);
 
             const webhook = platformByType.webhook || {};
             setBooleanSelectValue(document.getElementById('webhookActive'), webhook.active);
@@ -1314,6 +1331,11 @@
             }
             const tnEl = document.getElementById('testNotificationEnabled');
             const testNotifyEnabled = tnEl ? (tnEl.value === 'true') : false;
+            const telegramMode = document.getElementById('telegramMode').value === 'webhook' ? 'webhook' : 'polling';
+            const telegramWebhookHost = document.getElementById('telegramWebhookHost').value.trim();
+            const telegramWebhookPort = document.getElementById('telegramWebhookPort').value;
+            const telegramWebhookSecret = document.getElementById('telegramWebhookSecret').value;
+            const hasTelegramWebhook = telegramMode === 'webhook' || telegramWebhookHost || telegramWebhookPort || telegramWebhookSecret;
             const gotifyPriority = Number(document.getElementById('gotifyPriority').value || '5');
             if (!Number.isSafeInteger(gotifyPriority)) {
                 alert(t('Gotify priority must be a whole number.'));
@@ -1345,6 +1367,14 @@
                         chatId: parseInt(document.getElementById('telegramChatId').value) || document.getElementById('telegramChatId').placeholder,
                         token: document.getElementById('telegramToken').value || document.getElementById('telegramToken').placeholder,
                         disableNotification: document.getElementById('disableNotification').value === 'true',
+                        mode: telegramMode,
+                        ...(hasTelegramWebhook && {
+                            webhook: {
+                                host: telegramWebhookHost || '127.0.0.1',
+                                port: Number(telegramWebhookPort || 8787),
+                                secretToken: telegramWebhookSecret,
+                            },
+                        }),
                     },
                     {
                         id: 3,

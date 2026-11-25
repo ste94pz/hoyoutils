@@ -4,7 +4,7 @@ const Telegram = require("../platforms/telegram.js");
 const Platform = require("../platforms/template.js");
 const internet = require("../object/internet-connection.js");
 
-const harness = t => {
+const harness = (t, chatId = 42) => {
 	const previousApp = globalThis.app;
 	const previousPlatforms = [...Platform.list];
 	const timers = [];
@@ -36,7 +36,7 @@ const harness = t => {
 			return reply ?? { statusCode: 200, body: { ok: true, result: []} };
 		}
 	};
-	const telegram = new Telegram({ id: 2, token: "123:synthetic-token", chatId: 42 });
+	const telegram = new Telegram({ id: 2, token: "123:synthetic-token", chatId });
 	t.after(() => {
 		telegram.destroy();
 		Platform.list.splice(0, Platform.list.length, ...previousPlatforms);
@@ -159,7 +159,7 @@ test("interactive redemption receives the next update without overlapping or rep
 	h.replies.push({ statusCode: 200,
 		body: { ok: true,
 			result: [
-				{ update_id: 10, callback_query: { data: "redeem:tot:123", from: { id: 42 } } }
+				{ update_id: 10, callback_query: { data: "redeem:tot:123", from: { id: 42 }, message: { chat: { id: 42 } } } }
 			]} });
 	await h.telegram.connect();
 	assert.equal(h.telegram.handlingCallbackQuery, true);
@@ -168,7 +168,7 @@ test("interactive redemption receives the next update without overlapping or rep
 	h.replies.push({ statusCode: 200,
 		body: { ok: true,
 			result: [
-				{ update_id: 11, message: { from: { id: 42 }, text: "SYNTHETIC-CODE" } }
+				{ update_id: 11, message: { from: { id: 42 }, chat: { id: 42 }, text: "SYNTHETIC-CODE" } }
 			]} });
 	await h.telegram.connect();
 	assert.equal(h.requests.at(-1).json.offset, 11);
@@ -191,12 +191,33 @@ test("callback errors are handled locally without stopping polls or logging raw 
 	h.replies.push({ statusCode: 200,
 		body: { ok: true,
 			result: [
-				{ update_id: 10, callback_query: {} }
+				{ update_id: 10, callback_query: { from: { id: 42 }, message: { chat: { id: 42 } } } }
 			]} });
 	await h.telegram.connect();
 	assert.equal(h.logs.length, 1);
 	assert.doesNotMatch(JSON.stringify(h.logs), /synthetic-secret/);
 	assert.equal(h.pending()[0].delay, 5000);
+});
+
+test("polling advances past updates from other chats without dispatching them", async t => {
+	const h = harness(t, "-42");
+	const handled = [];
+	h.telegram.handleCommand = async ({ channelData }) => handled.push(channelData.id);
+	h.telegram.handleMessage = async () => assert.fail("Unauthorized callback dispatched");
+	h.telegram.addMessageListener(() => assert.fail("Unauthorized message dispatched to listener"));
+	await h.telegram.connect();
+	const result = [
+		{ update_id: 10, message: { chat: { id: -42 }, from: { id: 17 }, text: "/notes" } },
+		{ update_id: 11, message: { chat: { id: 43 }, from: { id: 17 }, text: "/redeem" } },
+		{ update_id: 12, message: { chat: { id: 43 }, from: { id: 17 }, text: "code" } },
+		{ update_id: 13, callback_query: { data: "redeem:tot:123", from: { id: 17 }, message: { chat: { id: 43 } } } },
+		{ update_id: 14, callback_query: { data: "redeem:tot:123", from: { id: 17 }, inline_message_id: "synthetic" } }
+	];
+	h.replies.push({ statusCode: 200, body: { ok: true, result } });
+	await h.telegram.connect();
+	assert.deepEqual(handled, [-42]);
+	assert.equal(h.telegram.lastUpdatedId, 14);
+	assert.deepEqual(h.logs, []);
 });
 
 test("Telegram confirmation accepts only the requesting user and chat and consumes the button once", async t => {

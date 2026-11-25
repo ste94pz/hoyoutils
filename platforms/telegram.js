@@ -2,6 +2,7 @@ const { t } = require("../localization/index.js");
 const { randomUUID } = require("node:crypto");
 const { confirmationPrompt, redeemForCommand } = require("../commands/redeem/index.js");
 const internet = require("../object/internet-connection.js");
+const TelegramWebhook = require("./telegram-webhook.js");
 
 module.exports = class Telegram extends require("./template.js") {
 	lastUpdatedId = 0;
@@ -16,6 +17,9 @@ module.exports = class Telegram extends require("./template.js") {
 	#pollFailures = 0;
 	#destroyed = false;
 	#redemptionConfirmation;
+	#cancelUserInput;
+	#incomingChatId;
+	#webhook;
 
 	static possibleCommands = [
 		"/stamina",
@@ -38,12 +42,42 @@ module.exports = class Telegram extends require("./template.js") {
 			});
 		}
 
-		this.#pollTimer = setTimeout(() => this.connect(), this.#pollDelay);
+		const chatId = typeof this.chatId === "string" || typeof this.chatId === "number" ? String(this.chatId).trim() : "";
+		const numericChatId = Number(chatId);
+		if (/^-?\d+$/.test(chatId) && Number.isSafeInteger(numericChatId) && numericChatId !== 0) {
+			this.#incomingChatId = numericChatId;
+		}
+
+		const mode = config.mode ?? "polling";
+		if (mode === "webhook") {
+			if (this.#incomingChatId === undefined) {
+				throw new Error(t("Telegram webhook requires a numeric chat ID"));
+			}
+			const { host = "127.0.0.1", port = 8787, secretToken } = config.webhook ?? {};
+			if (typeof host !== "string" || !host.trim() || !Number.isInteger(port) || port < 0 || port > 65535) {
+				throw new Error(t("Invalid Telegram webhook listen address"));
+			}
+			const listener = new TelegramWebhook(secretToken, {
+				authorize: update => this.#isAuthorizedUpdate(update),
+				dispatch: update => this.processMessageUpdates([update])
+			});
+			this.#webhook = { listener, host, port };
+		}
+		else if (mode === "polling") {
+			this.#pollTimer = setTimeout(() => this.connect(), this.#pollDelay);
+		}
+		else {
+			throw new Error(t("Invalid Telegram update mode"));
+		}
 	}
 
 	connect () {
 		if (this.#destroyed) {
 			return Promise.resolve();
+		}
+		if (this.#webhook) {
+			const { listener, host, port } = this.#webhook;
+			return listener.connect(host, port);
 		}
 		if (this.#pollPromise) {
 			return this.#pollPromise;
@@ -89,6 +123,8 @@ module.exports = class Telegram extends require("./template.js") {
 	destroy () {
 		this.#destroyed = true;
 		clearTimeout(this.#pollTimer);
+		this.#webhook?.listener.destroy();
+		this.#cancelUserInput?.();
 		this.#redemptionConfirmation?.resolve(false);
 	}
 
@@ -246,12 +282,10 @@ module.exports = class Telegram extends require("./template.js") {
 					let game = parts[1];
 					const uid = parts[2];
 
-					await this.send(t("Please enter the code you want to redeem:"));
-
 					const { from, message } = messageData.callback_query;
-					const code = await this.waitForUserInput(from.id, message?.chat?.id);
+					const code = await this.waitForUserInput(from.id, message.chat.id);
 
-					if (code?.trim()) {
+					if (!this.#destroyed && code?.trim()) {
 						if (game === "zzz") {
 							game = "nap";
 						}
@@ -280,6 +314,9 @@ module.exports = class Telegram extends require("./template.js") {
 	}
 
 	async #confirmRedemption (userId, code) {
+		if (this.#destroyed) {
+			return false;
+		}
 		const prefix = `redeem-confirm:${randomUUID()}:`;
 		const decision = new Promise(resolve => {
 			this.#redemptionConfirmation = { userId, prefix, resolve };
@@ -303,7 +340,7 @@ module.exports = class Telegram extends require("./template.js") {
 
 	async #handleRedemptionConfirmation (query) {
 		const pending = this.#redemptionConfirmation;
-		if (pending && query.from.id === pending.userId && String(query.message?.chat?.id) === String(this.chatId)
+		if (pending && query.from.id === pending.userId
 			&& (query.data === `${pending.prefix}yes` || query.data === `${pending.prefix}no`)) {
 			pending.resolve(query.data.endsWith(":yes"));
 		}
@@ -329,37 +366,58 @@ module.exports = class Telegram extends require("./template.js") {
 	}
 
 	async waitForUserInput (userId, chatId) {
-		return new Promise((resolve) => {
-			const listener = async (msgData) => {
-				if (msgData.message?.from.id === userId && (chatId === undefined || msgData.message.chat.id === chatId)) {
-					const code = msgData.message.text;
-					this.removeMessageListener(listener);
-					resolve(code);
-				}
-			};
-			this.addMessageListener(listener);
+		let resolveInput;
+		const input = new Promise(resolve => {
+			resolveInput = resolve;
 		});
+		const listener = ({ message }) => {
+			if (message?.from?.id === userId && message.chat.id === chatId && typeof message.text === "string") {
+				this.removeMessageListener(listener);
+				resolveInput(message.text);
+			}
+		};
+		this.#cancelUserInput = () => resolveInput();
+		this.addMessageListener(listener);
+		try {
+			await this.send(t("Please enter the code you want to redeem:"));
+			return await input;
+		}
+		finally {
+			this.#cancelUserInput = undefined;
+			this.removeMessageListener(listener);
+		}
+	}
+
+	#isAuthorizedUpdate (update) {
+		const callback = update?.callback_query;
+		const chat = callback ? callback.message?.chat : update?.message?.chat;
+		return !this.#destroyed && !(callback && update.message)
+			&& this.#incomingChatId !== undefined && chat?.id === this.#incomingChatId;
 	}
 
 	async processMessageUpdates (result) {
 		for (const update of result) {
-			if (update.callback_query?.data?.startsWith("redeem-confirm:")) {
-				void this.#handleRedemptionConfirmation(update.callback_query).catch(() => {
+			if (!this.#isAuthorizedUpdate(update)) {
+				continue;
+			}
+			const { callback_query: callback, message } = update;
+
+			if (callback?.from && typeof callback.data === "string" && callback.data.startsWith("redeem-confirm:")) {
+				void this.#handleRedemptionConfirmation(callback).catch(() => {
 					app.Logger.error("Telegram", t("Telegram callback handling failed"));
 				});
 			}
-			else if (update.callback_query && !this.handlingCallbackQuery) {
+			else if (callback?.from && !this.handlingCallbackQuery) {
 				// Redemption waits for a later update containing the user's code.
 				// Keep polling while that conversation is pending and handle its errors.
 				void this.handleMessage(update).catch(() => {
 					app.Logger.error("Telegram", t("Telegram callback handling failed"));
 				});
 			}
-			else if (update.message) {
-				const { message } = update;
+			else if (message) {
 				let handled = false;
 
-				if (typeof message.text === "string") {
+				if (message.from && typeof message.text === "string") {
 					const command = message.text.split(" ")[0];
 					if (Telegram.possibleCommands.includes(command)) {
 						const args = message.text.split(" ").slice(1);
