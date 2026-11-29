@@ -11,7 +11,12 @@ const { acquireFileLock } = require("../object/file-lock.js");
 const probe = require.resolve("./helpers/cache-startup-probe.js");
 const entryPoint = require.resolve("../index.js");
 const windows = process.platform === "win32";
-const locksCache = windows || process.platform === "linux";
+const lockContention = {
+	darwin: /EAGAIN/u,
+	linux: /flock exited with 1/u,
+	win32: /EBUSY/u
+}[process.platform];
+const locksCache = Boolean(lockContention);
 
 function runProbe (cwd, { hold = false, refuse = false, env } = {}) {
 	const child = spawn(process.execPath, ["--require", probe, entryPoint], {
@@ -66,18 +71,20 @@ test("Startup holds the same lock file across working-directory aliases and rele
 	symlinkSync(directory, alias, windows ? "junction" : "dir");
 	const lock = join(directory, "data/cache-writer.lock");
 	const primary = join(directory, "data/cache.json");
+	const env = process.platform === "darwin" ? { PATH: directory } : undefined;
 
 	for (const [index, signal] of [null, "SIGKILL"].entries()) {
-		const first = runProbe(directory, { hold: true });
+		const first = runProbe(directory, { hold: true, env });
 		try {
 			const ready = await first.ready();
 			const { dev, ino } = statSync(lock);
 			assert.equal(ready.seed, index === 0 ? null : 2);
 			assert.deepEqual([ready.device, ready.inode], [dev, ino]);
 			const previous = readFileSync(primary);
-			const refused = await runProbe(alias, { refuse: true }).exited;
+			const refused = await runProbe(alias, { refuse: true, env }).exited;
 			assert.deepEqual([refused.code, refused.stdout], [1, ""]);
-			assert.match(refused.stderr, windows ? /Cache writer lock unavailable.*EBUSY/u : /Cache writer lock unavailable.*flock exited with 1/u);
+			assert.match(refused.stderr, /Cache writer lock unavailable/u);
+			assert.match(refused.stderr, lockContention);
 			assert.doesNotMatch(refused.stderr, /Got initialized/u);
 			assert.deepEqual(readFileSync(primary), previous);
 
@@ -92,7 +99,7 @@ test("Startup holds the same lock file across working-directory aliases and rele
 				assert.deepEqual([exited.code, exited.signal], [signal ? null : 0, signal]);
 			}
 
-			const successor = await runProbe(alias).exited;
+			const successor = await runProbe(alias, { env }).exited;
 			assert.equal(successor.code, 0, successor.stderr);
 			assert.deepEqual(JSON.parse(successor.stdout), { ...ready, seed: index * 2 + 1 });
 			assert.equal(statSync(lock).ino, ready.inode);
@@ -130,7 +137,7 @@ test("An inherited configuration lock remains held until the file helper exits",
 	const exited = once(helper, "close");
 	owner.release();
 	try {
-		assert.throws(() => acquireFileLock(path), windows ? /EBUSY/u : /flock exited with 1/u);
+		assert.throws(() => acquireFileLock(path), lockContention);
 		helper.stdin.end();
 		assert.deepEqual(await exited, [0, null]);
 		acquireFileLock(path).release();
@@ -141,11 +148,10 @@ test("An inherited configuration lock remains held until the file helper exits",
 	}
 });
 
-test("Startup fails before touching the primary when flock is missing or the lock path is a link", { skip: process.platform !== "linux" }, async t => {
+test("Startup fails before touching the primary when flock is missing", { skip: process.platform !== "linux" }, async t => {
 	const directory = makeWorkspace(t);
 	mkdirSync(join(directory, "data"));
 	const primary = join(directory, "data/cache.json");
-	const lock = join(directory, "data/cache-writer.lock");
 	const snapshot = "{\"cache\":[],\"lastExpire\":0}";
 	writeFileSync(primary, snapshot);
 
@@ -154,8 +160,15 @@ test("Startup fails before touching the primary when flock is missing or the loc
 	assert.match(missing.stderr, /Cache writer lock unavailable.*spawnSync flock ENOENT/u);
 	assert.doesNotMatch(missing.stderr, /Got initialized/u);
 	assert.equal(readFileSync(primary, "utf8"), snapshot);
+});
 
-	rmSync(lock);
+test("Startup refuses a symbolic link as the lock path without touching the cache", { skip: !locksCache || windows }, async t => {
+	const directory = makeWorkspace(t);
+	mkdirSync(join(directory, "data"));
+	const primary = join(directory, "data/cache.json");
+	const lock = join(directory, "data/cache-writer.lock");
+	const snapshot = "{\"cache\":[],\"lastExpire\":0}";
+	writeFileSync(primary, snapshot);
 	symlinkSync(primary, lock);
 	const linked = await runProbe(directory, { refuse: true }).exited;
 	assert.deepEqual([linked.code, linked.stdout], [1, ""]);

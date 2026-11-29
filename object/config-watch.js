@@ -3,12 +3,19 @@ const { basename, dirname, join } = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
 const loadConfig = require("./config-secrets.js");
 const { journalName } = loadConfig;
+const macOS = process.platform === "darwin";
+const caseInsensitiveNames = macOS || process.platform === "win32";
+
+function normalize (name) {
+	// macOS directory events may use a different case or Unicode representation.
+	const canonical = macOS ? name.normalize("NFC") : name;
+	return caseInsensitiveNames ? canonical.toLowerCase() : canonical;
+}
 
 module.exports = function watchConfig (path, initial, apply, report) {
 	const { configPath, secretsPath } = loadConfig.paths(path);
 	const directory = dirname(configPath);
 	const journal = join(directory, journalName);
-	const normalize = name => process.platform === "win32" ? name.toLowerCase() : name;
 	const names = new Set([basename(configPath), basename(secretsPath), journalName].map(normalize));
 	let current = initial;
 	let timer;

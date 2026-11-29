@@ -2,9 +2,13 @@ const { spawnSync } = require("node:child_process");
 const { closeSync, constants, fstatSync, lstatSync, openSync } = require("node:fs");
 
 const windows = process.platform === "win32";
-const supportsFileLock = process.platform === "linux" || windows;
+const macOS = process.platform === "darwin";
+const linux = process.platform === "linux";
+const supportsFileLock = linux || macOS || windows;
 // libuv's UV_FS_O_EXLOCK opts out of Win32 file sharing. Node may not export it.
 const windowsExclusive = constants.O_EXLOCK ?? 0x10000000;
+// Darwin's O_EXLOCK acquires an advisory lock as part of open(2).
+const macOSExclusive = macOS ? (constants.O_EXLOCK ?? 0x20) : 0;
 const statOptions = { bigint: true };
 
 function assertRegularLock (stat) {
@@ -51,7 +55,7 @@ function acquireFileLock (path) {
 			assertRegularLock(existing);
 		}
 	}
-	const exclusive = windows ? windowsExclusive : constants.O_NOFOLLOW | constants.O_NONBLOCK;
+	const exclusive = windows ? windowsExclusive : constants.O_NOFOLLOW | constants.O_NONBLOCK | macOSExclusive;
 	const fd = openSync(path, constants.O_CREAT | constants.O_RDWR | exclusive, 0o600);
 	try {
 		const opened = fstatSync(fd, statOptions);
@@ -59,7 +63,7 @@ function acquireFileLock (path) {
 		if (windows) {
 			verifyExclusiveOpen(path);
 		}
-		else {
+		else if (linux) {
 			lockWithFlock(fd);
 		}
 

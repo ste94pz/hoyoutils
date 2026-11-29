@@ -54,8 +54,9 @@ account eligibility and the current HoYoLAB services; automation is unofficial.
 
 ## Installation
 
-Use Git and Node.js **24 LTS** (CI also covers 22 and 26), or Docker with Compose
-v2. Keep your account cookies private:
+Install directly on Linux, macOS (Apple Silicon or Intel), or Windows with Git
+and Node.js **24 LTS**, or use Docker with Compose v2. Keep your account cookies
+private:
 
 ```bash
 git clone https://github.com/ste94pz/hoyoutils.git

@@ -74,6 +74,9 @@ and access the cache. Check permissions using the effective UID/GID on the
 mount, including any user namespace mapping. Share a data directory only
 when both environments see the same lock inode and the mount supports
 `flock` across them. Keep the lock file in place during migration and rollback.
+On macOS, keep the native worker and Docker Desktop worker on separate data
+directories. When switching an existing data directory between them, stop the
+old worker and its supervisor first.
 See [cache writer lock requirements](INSTALLATION.md#cache-writer-lock).
 
 ## Configuration directory
@@ -94,12 +97,18 @@ at startup only when the secrets file is absent. For a custom deployment,
 mount the parent directory and set `CONFIG_PATH` to the configuration file
 inside the container. Include both files in private configuration backups.
 
-To edit a running Compose service, start the configurator on the host with
-`CONFIG_PATH` pointing to the host-side file (for example
+When the host and container share the same filesystem locking, you can edit a
+running Compose service. Start the configurator on the host with `CONFIG_PATH`
+pointing to the host-side file (for example
 `CONFIG_PATH=./config/config.json5 npm run setup`). Run it with the filesystem
 identity that owns the files and that the worker can read after replacement.
 The worker receives changes through the directory bind mount on filesystems
 that forward filesystem notifications.
+
+On macOS with Docker Desktop, stop the Compose service before editing its
+files with the native configurator. The host and container acquire locks in
+different kernels. Check that the container user can read the files and write
+to their directory before starting the service again.
 
 ## Published images (after manual publication)
 

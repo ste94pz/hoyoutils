@@ -99,9 +99,11 @@ test("the normal entry point applies paired web saves and external renames in th
 	const initial = await (await api()).json();
 	assert.equal((await api({ ...initial, config: JSON.stringify(draft) })).status, 200);
 
+	const caseAlias = join(work.directory, "CUSTOM.JSON5");
+	const configPath = process.platform === "darwin" && fs.existsSync(caseAlias) ? caseAlias : work.config;
 	const child = spawn(process.execPath, [require.resolve("../index.js")], {
 		cwd: work.directory,
-		env: { ...process.env, CONFIG_PATH: work.config },
+		env: { ...process.env, CONFIG_PATH: configPath },
 		stdio: ["ignore", "pipe", "pipe"]
 	});
 	const lines = [];

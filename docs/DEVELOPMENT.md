@@ -5,8 +5,10 @@
 ## Local development
 
 Use Node 24 LTS and the committed npm lockfile. Run `npm ci`, `npm test`,
-`npm run lint` and `git diff --check`. CI uses Node 22, 24 and 26 with the same
-lockfile and checks that localization index generation leaves no changes.
+`npm run lint` and `git diff --check`. CI runs the full suite on Linux with
+Node 22, 24 and 26 and on Apple Silicon and Intel macOS with Node 24. These
+jobs check that localization index generation leaves no changes. Windows CI
+runs the storage and configuration tests with Node 24.
 The pre-transition implementation was reported tested on Node 20 as well;
 package engines retain >=20 compatibility, but Node 20 is end-of-life.
 

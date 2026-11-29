@@ -5,10 +5,14 @@
 ## Requirements
 
 - [Git](https://git-scm.com/downloads)
-- [Node.js](https://nodejs.org/en/) 24 LTS recommended; CI covers 22, 24 and 26.
-  Node 20 retains configuration/runtime compatibility but is end-of-life.
+- [Node.js](https://nodejs.org/en/) 24 LTS recommended. Node 20 retains
+  configuration/runtime compatibility but is end-of-life.
 - Direct Linux installs require `flock` on `PATH` with support for
   `flock -n <fd>`. The util-linux implementation supports this form.
+- On macOS, install Node.js for your Mac's architecture (Apple Silicon or
+  Intel). Keep the configuration and data in writable local directories,
+  for example on APFS. The native install uses macOS file locking and needs
+  no extra locking utility. Run the installation commands below in Terminal.
 - On Windows, use a writable NTFS directory for configuration and data.
   The web configurator and automatic credential migration use Windows
   PowerShell.
@@ -128,13 +132,15 @@ any credential fields left in the configuration block startup, even if their
 values match. If migration stopped after writing the secrets file, complete
 the separation manually. Check the saved values, replace inline cookies with
 their `cookieKey` references and remove the remaining credential fields from
-the main file. On Linux and Windows, the operating system releases the
+the main file. On Linux, macOS and Windows, the operating system releases the
 configuration lock after the processes holding it exit. On other platforms,
-an interrupted save or migration can leave an empty
-`.hoyoutils-secrets.lockdir`. Remove that directory only while every HoYoUtils
-process using the configuration is stopped.
+an interrupted save or migration can leave an empty `.hoyoutils-secrets.lockdir`.
+Remove that directory only while every HoYoUtils process using the
+configuration is stopped.
 
 Keep the configuration directory private and back up both files together.
+On macOS, name the main file `config.json5` or choose another filename with
+`CONFIG_PATH`. Case variants of `secrets.json5` are reserved for credentials.
 See the [Docker configuration layout](DOCKER.md#configuration-directory).
 
 #### File permissions on Windows
@@ -215,7 +221,7 @@ This file stores temporary data to improve performance and reduce API calls. The
 project-root/
 ├── data/
 │   ├── cache.json    # Auto-generated cache file
-│   ├── cache-writer.lock # Persistent lock file on Linux and Windows
+│   ├── cache-writer.lock # Persistent lock file on Linux, macOS and Windows
 │   └── README.md     # Cache documentation
 ├── logs/             # Application logs (if logging is enabled)
 ├── config.json5      # Your configuration file
@@ -234,19 +240,22 @@ project-root/
 
 ### Cache writer lock
 
-On Linux and Windows, HoYoUtils acquires an exclusive lock on `./data/cache-writer.lock`
-before loading the cache or starting jobs and account operations. A second
-worker using the same lock file, or a worker that cannot acquire the lock,
-exits with an error. The operating system releases the lock when the process
-exits, and the file stays in place for the next startup.
+On Linux, macOS and Windows, HoYoUtils acquires an exclusive lock on
+`./data/cache-writer.lock` before loading the cache or starting jobs and account
+operations. A second worker using the same lock file, or a worker that cannot
+acquire the lock, exits with an error. The operating system releases the lock
+when the process exits, and the file stays in place for the next startup.
 
 Use a data directory on a filesystem that supports the worker's locking
-mechanism. Linux uses `flock` and creates the lock file with owner-only
-read/write permissions. Windows uses an exclusive open on NTFS, and the
-lock file inherits the directory's permissions. Keep the directory protected
-and leave the lock file in place, including during upgrades and rollback.
-Use separate data directories for Windows and Linux workers, and run a single
-worker per data directory on other platforms.
+mechanism. Linux uses `flock`, and macOS uses a native advisory lock. Both
+create the lock file with owner-only read/write permissions. Windows uses an
+exclusive open on NTFS, and the lock file inherits the directory's permissions.
+Keep the directory protected and leave the lock file in place, including during
+upgrades and rollback.
+Use separate data directories for workers on different operating systems
+unless the environments share the same locking mechanism as described in the
+[Docker guide](DOCKER.md#bind-mount-permissions). Run a single worker per data
+directory on platforms without a cache writer lock.
 
 ## Migration
 
@@ -276,9 +285,9 @@ source. No cache reset or config rename is required for this rebranding.
 When upgrading or rolling back, disable automatic restarts of older workers
 and stop every worker and configurator using the data or configuration
 directories before backing them up or switching versions. On Linux, check
-`flock` and permissions for the new worker. On Windows, older configurators
-use a different lock. Remove a leftover `.hoyoutils-secrets.lockdir` only
-after stopping them, especially before rolling back.
+`flock` and permissions for the new worker. Older macOS and Windows
+configurators can leave a `.hoyoutils-secrets.lockdir` directory. Remove it
+only after stopping them, especially before rolling back.
 
 See [cookie authentication](AUTHENTICATION.md), [character selection](CHARACTERS.md),
 [notifications](NOTIFICATIONS.md) and [Docker migration](DOCKER.md#migration).

@@ -6,7 +6,7 @@ const { test } = require("node:test");
 const JSON5 = require("json5");
 const Config = require("../classes/config.js");
 const HoyoLab = require("../hoyolab-modules/template.js");
-const { acquireFileLock } = require("../object/file-lock.js");
+const { acquireFileLock, supportsFileLock } = require("../object/file-lock.js");
 const windowsFiles = require("../object/windows-config-file.js");
 
 const configModule = require.resolve("../config.js");
@@ -308,7 +308,7 @@ test("a secrets file created during migration is preserved", t => {
 	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), existing);
 });
 
-test("the editor and migration share the configuration lock", { skip: !windows && process.platform !== "linux" }, t => {
+test("the editor and migration share the configuration lock", { skip: !supportsFileLock }, t => {
 	const work = fixture(t, { cookies: { main: "inline" } });
 	const { configFiles } = require("../object/config-editor.js");
 	const lock = acquireFileLock(join(work.directory, ".hoyoutils-secrets.lock"));
@@ -346,7 +346,7 @@ test("malformed configuration and secrets are rejected without leaking values", 
 	assert.throws(work.load, e => /Invalid secrets or credential references/.test(e.message) && !e.stack.includes("synthetic-hidden"));
 });
 
-test("Windows rejects a configuration path with a case variant of the secrets filename", { skip: !windows }, t => {
+test("Windows and macOS reserve case variants of the secrets filename", { skip: !windows && process.platform !== "darwin" }, t => {
 	const work = fixture(t);
 	const loadConfig = require("../object/config-secrets.js");
 	assert.throws(() => loadConfig(join(work.directory, "SECRETS.JSON5")), /configuration file must be separate/);

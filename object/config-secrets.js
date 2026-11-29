@@ -352,7 +352,8 @@ function paths (path) {
 	const configPath = resolve(path);
 	const secretsPath = join(dirname(configPath), secretsName);
 	const configName = basename(configPath);
-	if ((process.platform === "win32" ? configName.toLowerCase() : configName) === secretsName) {
+	const caseInsensitiveNames = process.platform === "win32" || process.platform === "darwin";
+	if ((caseInsensitiveNames ? configName.toLowerCase() : configName) === secretsName) {
 		throw new Error(t `The configuration file must be separate from the secrets file (${secretsPath}).`);
 	}
 	return { configPath, secretsPath };
