@@ -65,13 +65,13 @@ function configFiles (path) {
 		}
 		return { config, secrets };
 	};
-	const write = (kind, values, previous) => {
+	const write = (kind, values, previous, lock) => {
 		const target = kind === "secrets" ? secretsPath : configPath;
 		if (values[kind] === null) {
 			fs.rmSync(target, { force: true });
 		}
 		else {
-			publishFile(target, values[kind], previous[kind] === null);
+			publishFile(target, values[kind], previous[kind] === null, lock);
 		}
 	};
 	const clearJournal = () => {
@@ -82,9 +82,9 @@ function configFiles (path) {
 
 	const targets = [configPath, secretsPath];
 	const pendingWindowsBackup = target => windowsFiles && fs.existsSync(windowsFiles.backupPath(target));
-	const recover = () => {
+	const recover = lock => {
 		for (const target of targets.filter(pendingWindowsBackup)) {
-			windowsFiles.recover(target);
+			windowsFiles.recover(target, lock.fd);
 		}
 		const marker = readSecrets(journalPath, true);
 		if (marker === undefined) {
@@ -101,7 +101,7 @@ function configFiles (path) {
 		if (hash(current.config) !== after.config || hash(current.secrets) !== after.secrets) {
 			for (const kind of ["config", "secrets"]) {
 				if (current[kind] !== before[kind]) {
-					write(kind, before, current);
+					write(kind, before, current, lock);
 				}
 			}
 		}
@@ -113,31 +113,31 @@ function configFiles (path) {
 			if (!fs.existsSync(journalPath) && !targets.some(pendingWindowsBackup)) {
 				return;
 			}
-			const release = lockDirectory(directory);
+			const lock = lockDirectory(directory);
 			try {
-				recover();
+				recover(lock);
 			}
 			finally {
-				release();
+				lock.release();
 			}
 		},
 
 		load () {
-			const release = lockDirectory(directory);
+			const lock = lockDirectory(directory);
 			try {
-				recover();
+				recover(lock);
 				const values = read();
 				return { ...values, revision: hash(values) };
 			}
 			finally {
-				release();
+				lock.release();
 			}
 		},
 
 		save ({ revision, config, secrets }, validate) {
-			const release = lockDirectory(directory);
+			const lock = lockDirectory(directory);
 			try {
-				recover();
+				recover(lock);
 				const before = read();
 				if (revision !== hash(before)) {
 					throw conflict();
@@ -165,16 +165,16 @@ function configFiles (path) {
 					publishFile(journalPath, JSON.stringify({
 						before,
 						after: { config: hash(next.config), secrets: hash(next.secrets) }
-					}), true);
+					}), true, lock);
 					syncDirectory(directory);
 				}
 				try {
 					for (const kind of kinds) {
-						write(kind, next, before);
+						write(kind, next, before, lock);
 					}
 				}
 				catch (e) {
-					recover();
+					recover(lock);
 					throw e;
 				}
 				if (kinds.length === 2) {
@@ -186,7 +186,7 @@ function configFiles (path) {
 				return { ...next, revision: hash(next) };
 			}
 			finally {
-				release();
+				lock.release();
 			}
 		}
 	};

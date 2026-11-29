@@ -6,10 +6,12 @@ const { test } = require("node:test");
 const JSON5 = require("json5");
 const Config = require("../classes/config.js");
 const HoyoLab = require("../hoyolab-modules/template.js");
-const acquireFileLock = require("../object/file-lock.js");
+const { acquireFileLock } = require("../object/file-lock.js");
+const windowsFiles = require("../object/windows-config-file.js");
 
 const configModule = require.resolve("../config.js");
-const posix = { skip: process.platform === "win32" };
+const windows = process.platform === "win32";
+const posix = { skip: windows };
 
 function fixture (t, config = {}) {
 	const directory = fs.mkdtempSync(join(tmpdir(), "hoyoutils-secrets-"));
@@ -48,7 +50,7 @@ function fixture (t, config = {}) {
 	};
 }
 
-test("startup migrates credentials, keeps parsed settings and loads the clean file on restart", posix, async t => {
+test("startup migrates credentials, keeps parsed settings and loads the clean file on restart", async t => {
 	const cookie = "ltoken_v2=synthetic; ltuid_v2=123; ltmid_v2=synthetic; stoken=synthetic-refresh";
 	const inline = cookie.replace("123", "456");
 	const work = fixture(t, {
@@ -98,7 +100,9 @@ test("startup migrates credentials, keeps parsed settings and loads the clean fi
 	const clean = JSON5.parse(cleanText);
 	const secrets = JSON5.parse(secretText);
 
-	assert.equal(fs.statSync(work.secretsPath).mode & 0o777, 0o600);
+	if (!windows) {
+		assert.equal(fs.statSync(work.secretsPath).mode & 0o777, 0o600);
+	}
 	assert.equal(Object.hasOwn(clean, "cookies"), false);
 	assert.deepEqual(clean.accounts.map(group => group.data), [
 		[{ cookieKey: "main" }, {}],
@@ -216,7 +220,7 @@ test("secrets file must be a regular private file without links", posix, t => {
 	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
 });
 
-test("an existing secrets file and inline credentials always block startup without writes", posix, t => {
+test("an existing secrets file and inline credentials always block startup without writes", t => {
 	const work = fixture(t, { cookies: { main: "inline" } });
 	for (const data of [{}, { cookies: { main: "inline" } }, { cookies: { main: "separate" } }, { cookies: { other: "separate" } }]) {
 		const existing = work.writeSecrets(data);
@@ -226,7 +230,7 @@ test("an existing secrets file and inline credentials always block startup witho
 	}
 });
 
-test("existing secrets require platform credential fields to be removed", posix, t => {
+test("existing secrets require platform credential fields to be removed", t => {
 	const work = fixture(t, {
 		platforms: [{ id: 1, type: "telegram", token: "(YOUR_TELEGRAM_BOT_TOKEN)" }]
 	});
@@ -236,7 +240,7 @@ test("existing secrets require platform credential fields to be removed", posix,
 	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), existing);
 });
 
-test("migration refuses a linked source configuration and leaves the original intact", posix, t => {
+test("migration refuses a linked source configuration and leaves the original intact", t => {
 	const work = fixture(t, { cookies: { main: "inline" } });
 	const alias = join(work.directory, "linked-config.json5");
 	fs.linkSync(work.configPath, alias);
@@ -246,18 +250,28 @@ test("migration refuses a linked source configuration and leaves the original in
 	assert.equal(fs.existsSync(work.secretsPath), false);
 });
 
-test("interrupted migration blocks startup once secrets have been published", posix, t => {
+test("interrupted migration blocks startup once secrets have been published", t => {
 	const work = fixture(t, { accounts: [{ data: [{ cookie: "synthetic" }]}]});
 	const failPublication = () => {
 		throw new Error("synthetic publication failure");
 	};
-	const secretsFailure = t.mock.method(fs, "linkSync", failPublication);
+	const publish = windowsFiles.publish;
+	const secretsFailure = windows
+		? t.mock.method(windowsFiles, "publish", failPublication)
+		: t.mock.method(fs, "linkSync", failPublication);
 	assert.throws(work.load, /Could not finish secrets migration/);
 	assert.equal(fs.existsSync(work.secretsPath), false);
 	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
 	secretsFailure.mock.restore();
 
-	const configFailure = t.mock.method(fs, "renameSync", failPublication);
+	const configFailure = windows
+		? t.mock.method(windowsFiles, "publish", (path, ...args) => {
+			if (path === work.configPath) {
+				failPublication();
+			}
+			publish(path, ...args);
+		})
+		: t.mock.method(fs, "renameSync", failPublication);
 	assert.throws(work.load, /Could not finish secrets migration/);
 	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
 	const secretText = fs.readFileSync(work.secretsPath, "utf8");
@@ -270,30 +284,42 @@ test("interrupted migration blocks startup once secrets have been published", po
 	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), secretText);
 });
 
-test("a secrets file created during migration is preserved", posix, t => {
+test("a secrets file created during migration is preserved", t => {
 	const work = fixture(t, { cookies: { main: "inline" } });
-	const link = fs.linkSync;
 	const existing = "{ cookies: { main: 'manual' } }";
-	t.mock.method(fs, "linkSync", (source, destination) => {
-		assert.equal(destination, work.secretsPath);
-		work.writeSecrets(existing);
-		link(source, destination);
-	});
+	if (windows) {
+		const publish = windowsFiles.publish;
+		t.mock.method(windowsFiles, "publish", (path, ...args) => {
+			assert.equal(path, work.secretsPath);
+			work.writeSecrets(existing);
+			publish(path, ...args);
+		});
+	}
+	else {
+		const link = fs.linkSync;
+		t.mock.method(fs, "linkSync", (source, destination) => {
+			assert.equal(destination, work.secretsPath);
+			work.writeSecrets(existing);
+			link(source, destination);
+		});
+	}
 	assert.throws(work.load, /Could not finish secrets migration/);
 	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
 	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), existing);
 });
 
-test("a concurrent migration lock prevents startup and leaves credentials untouched", { skip: process.platform !== "linux" }, t => {
+test("the editor and migration share the configuration lock", { skip: !windows && process.platform !== "linux" }, t => {
 	const work = fixture(t, { cookies: { main: "inline" } });
-	const unlock = acquireFileLock(join(work.directory, ".hoyoutils-secrets.lock"));
+	const { configFiles } = require("../object/config-editor.js");
+	const lock = acquireFileLock(join(work.directory, ".hoyoutils-secrets.lock"));
 	try {
 		assert.throws(work.load, /Could not lock the configuration/);
+		assert.throws(() => configFiles(work.configPath).load());
 		assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
 		assert.equal(fs.existsSync(work.secretsPath), false);
 	}
 	finally {
-		unlock();
+		lock.release();
 	}
 	assert.equal(work.load().cookies.main, "inline");
 });
@@ -308,7 +334,7 @@ test("missing active platform credentials fail before creating any files", t => 
 	assert.equal(fs.existsSync(work.secretsPath), false);
 });
 
-test("malformed configuration and secrets are rejected without leaking values", posix, t => {
+test("malformed configuration and secrets are rejected without leaking values", t => {
 	const work = fixture(t);
 	const malformed = "{ cookies: { main: 'synthetic-hidden\n' } }";
 	fs.writeFileSync(work.configPath, malformed);
@@ -320,43 +346,8 @@ test("malformed configuration and secrets are rejected without leaking values", 
 	assert.throws(work.load, e => /Invalid secrets or credential references/.test(e.message) && !e.stack.includes("synthetic-hidden"));
 });
 
-test("Windows requires manual migration and accepts the resulting sibling file", t => {
-	const platform = Object.getOwnPropertyDescriptor(process, "platform");
-	Object.defineProperty(process, "platform", { ...platform, value: "win32" });
-	t.after(() => Object.defineProperty(process, "platform", platform));
-
-	const work = fixture(t, {
-		accounts: [
-			{ data: [{ cookie: "synthetic-cookie" }], type: "honkai" }
-		],
-		platforms: [{ id: 7, type: "telegram", active: true, token: "synthetic-token" }]
-	});
-	assert.throws(work.load, /Windows requires manual credential migration/);
-	assert.equal(fs.existsSync(work.secretsPath), false);
-	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
-
-	const saved = work.writeSecrets({
-		cookies: { main: "synthetic-cookie" },
-		platforms: { 7: { token: "synthetic-token" } }
-	});
-	assert.throws(work.load, /already exists and the configuration still has credential fields/);
-	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
-	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), saved);
-
-	const cleaned = JSON5.stringify({
-		accounts: [
-			{ data: [{ cookieKey: "main" }], type: "honkai" }
-		],
-		platforms: [{ id: 7, type: "telegram", active: true }]
-	});
-	fs.writeFileSync(work.configPath, cleaned);
-	if (platform.value !== "win32") {
-		// Exercise the Windows branch independently of POSIX mode bits.
-		fs.chmodSync(work.secretsPath, 0o640);
-	}
-	const config = work.load();
-	assert.equal(config.cookies.main, "synthetic-cookie");
-	assert.equal(config.platforms[0].token, "synthetic-token");
-	assert.equal(fs.readFileSync(work.configPath, "utf8"), cleaned);
-	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), saved);
+test("Windows rejects a configuration path with a case variant of the secrets filename", { skip: !windows }, t => {
+	const work = fixture(t);
+	const loadConfig = require("../object/config-secrets.js");
+	assert.throws(() => loadConfig(join(work.directory, "SECRETS.JSON5")), /configuration file must be separate/);
 });

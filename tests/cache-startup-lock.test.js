@@ -1,14 +1,17 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } = require("node:fs");
+const { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const { test } = require("node:test");
+const { acquireFileLock } = require("../object/file-lock.js");
 
 const probe = require.resolve("./helpers/cache-startup-probe.js");
 const entryPoint = require.resolve("../index.js");
+const windows = process.platform === "win32";
+const locksCache = windows || process.platform === "linux";
 
 function runProbe (cwd, { hold = false, refuse = false, env } = {}) {
 	const child = spawn(process.execPath, ["--require", probe, entryPoint], {
@@ -57,10 +60,10 @@ function makeWorkspace (t, platforms = [{}]) {
 	return directory;
 }
 
-test("Startup holds the same lock inode across working-directory aliases and releases it on exit", { skip: process.platform !== "linux" }, async t => {
+test("Startup holds the same lock file across working-directory aliases and releases it on exit", { skip: !locksCache }, async t => {
 	const directory = makeWorkspace(t);
 	const alias = join(directory, "alias");
-	symlinkSync(directory, alias, "dir");
+	symlinkSync(directory, alias, windows ? "junction" : "dir");
 	const lock = join(directory, "data/cache-writer.lock");
 	const primary = join(directory, "data/cache.json");
 
@@ -74,7 +77,7 @@ test("Startup holds the same lock inode across working-directory aliases and rel
 			const previous = readFileSync(primary);
 			const refused = await runProbe(alias, { refuse: true }).exited;
 			assert.deepEqual([refused.code, refused.stdout], [1, ""]);
-			assert.match(refused.stderr, /Cache writer lock unavailable.*flock exited with 1/u);
+			assert.match(refused.stderr, windows ? /Cache writer lock unavailable.*EBUSY/u : /Cache writer lock unavailable.*flock exited with 1/u);
 			assert.doesNotMatch(refused.stderr, /Got initialized/u);
 			assert.deepEqual(readFileSync(primary), previous);
 
@@ -85,7 +88,9 @@ test("Startup holds the same lock inode across working-directory aliases and rel
 				first.child.stdin.end();
 			}
 			const exited = await first.exited;
-			assert.deepEqual([exited.code, exited.signal], [signal ? null : 0, signal]);
+			if (!windows || !signal) {
+				assert.deepEqual([exited.code, exited.signal], [signal ? null : 0, signal]);
+			}
 
 			const successor = await runProbe(alias).exited;
 			assert.equal(successor.code, 0, successor.stderr);
@@ -96,6 +101,43 @@ test("Startup holds the same lock inode across working-directory aliases and rel
 			first.child.kill("SIGKILL");
 			await first.exited;
 		}
+	}
+});
+
+test("Startup refuses a hard-linked lock path without touching the cache", { skip: !locksCache }, async t => {
+	const directory = makeWorkspace(t);
+	mkdirSync(join(directory, "data"));
+	const primary = join(directory, "data/cache.json");
+	const lock = join(directory, "data/cache-writer.lock");
+	const snapshot = "{\"cache\":[],\"lastExpire\":0}";
+	writeFileSync(primary, snapshot);
+	linkSync(primary, lock);
+
+	const refused = await runProbe(directory, { refuse: true }).exited;
+	assert.deepEqual([refused.code, refused.stdout], [1, ""]);
+	assert.match(refused.stderr, /Cache writer lock unavailable.*Invalid writer lock file/u);
+	assert.equal(readFileSync(primary, "utf8"), snapshot);
+});
+
+test("An inherited configuration lock remains held until the file helper exits", { skip: !locksCache }, async t => {
+	const directory = makeWorkspace(t);
+	const path = join(directory, ".hoyoutils-secrets.lock");
+	const owner = acquireFileLock(path);
+	const helper = spawn(process.execPath, ["-e", "process.stdin.resume()"], {
+		stdio: ["pipe", "ignore", "inherit", owner.fd],
+		timeout: 10000
+	});
+	const exited = once(helper, "close");
+	owner.release();
+	try {
+		assert.throws(() => acquireFileLock(path), windows ? /EBUSY/u : /flock exited with 1/u);
+		helper.stdin.end();
+		assert.deepEqual(await exited, [0, null]);
+		acquireFileLock(path).release();
+	}
+	finally {
+		helper.kill();
+		await exited;
 	}
 });
 
@@ -149,7 +191,7 @@ test("Startup without platforms exits without creating the data directory", asyn
 	assert.equal(existsSync(join(directory, "data")), false);
 });
 
-test("Startup outside Linux uses the cache without flock", { skip: process.platform === "linux" }, async t => {
+test("Startup on other operating systems uses the cache without a writer lock", { skip: locksCache }, async t => {
 	const directory = makeWorkspace(t);
 	const result = await runProbe(directory, { env: { PATH: directory } }).exited;
 	assert.equal(result.code, 0, result.stderr);

@@ -57,6 +57,5 @@ accounts: [
 ],
 ```
 
-On Unix-like systems, migration replaces a nonempty inline `cookie` with a
-reference to that cookie. On Windows, add the reference when moving the cookie
-manually. If a `cookieKey` cannot be resolved, startup stops.
+Automatic migration replaces a nonempty inline `cookie` with a reference
+to that cookie. If a `cookieKey` cannot be resolved, startup stops.

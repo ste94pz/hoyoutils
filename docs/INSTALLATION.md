@@ -9,6 +9,9 @@
   Node 20 retains configuration/runtime compatibility but is end-of-life.
 - Direct Linux installs require `flock` on `PATH` with support for
   `flock -n <fd>`. The util-linux implementation supports this form.
+- On Windows, use a writable NTFS directory for configuration and data.
+  The web configurator and automatic credential migration use Windows
+  PowerShell.
 
 ## Installation
 
@@ -88,12 +91,15 @@ Gotify tokens, Discord webhook URLs and Telegram webhook secrets in
 including when the configuration is selected with `CONFIG_PATH`. Set that
 variable to an absolute path for a config outside the checkout.
 
-On Unix-like systems, startup automatically migrates a legacy configuration
+Startup automatically migrates a legacy configuration
 with inline or shared cookies or platform credentials when `secrets.json5`
-is absent. The application writes the secrets with mode `600` before replacing
-the main file. Migration requires a writable directory that supports hard
-links and a regular configuration file without links. It preserves parsed
-settings, rewrites JSON5 without comments and removes credential placeholders.
+is absent. The application writes a private secrets file before replacing
+the main file. Migration requires a writable directory and a regular
+configuration file without links. On Unix-like systems, the filesystem must
+support hard links and secrets use mode `600`. On Windows, the secrets file
+is created with an NTFS DACL restricted to the user running HoYoUtils.
+Migration preserves parsed settings, rewrites JSON5 without comments and
+removes credential placeholders.
 A config with only placeholders starts without creating or rewriting files,
 provided that no active platform or cookie reference requires credentials.
 
@@ -122,21 +128,22 @@ any credential fields left in the configuration block startup, even if their
 values match. If migration stopped after writing the secrets file, complete
 the separation manually. Check the saved values, replace inline cookies with
 their `cookieKey` references and remove the remaining credential fields from
-the main file. On platforms other than Linux, an interrupted save or migration
-can leave an empty `.hoyoutils-secrets.lockdir`. Remove that directory
-only while every HoYoUtils
-process using the configuration is stopped, then retry.
+the main file. On Linux and Windows, the operating system releases the
+configuration lock after the processes holding it exit. On other platforms,
+an interrupted save or migration can leave an empty
+`.hoyoutils-secrets.lockdir`. Remove that directory only while every HoYoUtils
+process using the configuration is stopped.
 
 Keep the configuration directory private and back up both files together.
 See the [Docker configuration layout](DOCKER.md#configuration-directory).
 
-#### Manual setup on Windows
+#### File permissions on Windows
 
-The web configurator requires Windows PowerShell and NTFS permissions to
-create, replace and remove files in the configuration directory. It creates
-new files and transaction data with an ACL restricted to the Windows account
-running the configurator. It uses `ReplaceFileW` to preserve the DACL on
-existing files. Run the configurator and worker under the same Windows
+The web configurator and the startup migration need NTFS permissions to
+create, replace and remove files in the configuration directory. They create
+new files and transaction data with a DACL restricted to the current Windows
+account and use `ReplaceFileW` to preserve the DACL on existing files.
+Run the configurator and worker under the same Windows
 account, and keep the configuration directory private.
 
 For manual setup or manual migration of inline credentials:
@@ -208,7 +215,7 @@ This file stores temporary data to improve performance and reduce API calls. The
 project-root/
 ├── data/
 │   ├── cache.json    # Auto-generated cache file
-│   ├── cache-writer.lock # Persistent lock file on Linux
+│   ├── cache-writer.lock # Persistent lock file on Linux and Windows
 │   └── README.md     # Cache documentation
 ├── logs/             # Application logs (if logging is enabled)
 ├── config.json5      # Your configuration file
@@ -227,20 +234,19 @@ project-root/
 
 ### Cache writer lock
 
-On Linux, HoYoUtils acquires an exclusive lock on `./data/cache-writer.lock`
+On Linux and Windows, HoYoUtils acquires an exclusive lock on `./data/cache-writer.lock`
 before loading the cache or starting jobs and account operations. A second
 worker using the same lock file, or a worker that cannot acquire the lock,
 exits with an error. The operating system releases the lock when the process
 exits, and the file stays in place for the next startup.
 
-Use a data directory on a filesystem that supports `flock` for every writer
-that can access it. The worker must be able to write to the directory and
-open the lock file for reading and writing. HoYoUtils creates the lock file
-with owner-only read/write permissions. Keep the directory protected and
-leave the lock file in place, including during upgrades and rollback.
-Replacing or removing the file during use can allow two writers to start.
-On Windows, macOS and other non-Linux runtimes, use a single worker with an
-exclusive data directory. Older versions also require exclusive access.
+Use a data directory on a filesystem that supports the worker's locking
+mechanism. Linux uses `flock` and creates the lock file with owner-only
+read/write permissions. Windows uses an exclusive open on NTFS, and the
+lock file inherits the directory's permissions. Keep the directory protected
+and leave the lock file in place, including during upgrades and rollback.
+Use separate data directories for Windows and Linux workers, and run a single
+worker per data directory on other platforms.
 
 ## Migration
 
@@ -267,10 +273,12 @@ stop the old process before starting HoYoUtils with the same accounts/cache.
 Back up those files privately before upgrading. Use `npm ci` after updating the
 source. No cache reset or config rename is required for this rebranding.
 
-When upgrading to a version with the Linux lock, disable automatic restarts
-of older workers and stop every worker using the data directory before
-backing it up. Check `flock` and permissions for the new worker, then start one
-instance. For rollback, stop all locking workers before starting an older one.
+When upgrading or rolling back, disable automatic restarts of older workers
+and stop every worker and configurator using the data or configuration
+directories before backing them up or switching versions. On Linux, check
+`flock` and permissions for the new worker. On Windows, older configurators
+use a different lock. Remove a leftover `.hoyoutils-secrets.lockdir` only
+after stopping them, especially before rolling back.
 
 See [cookie authentication](AUTHENTICATION.md), [character selection](CHARACTERS.md),
 [notifications](NOTIFICATIONS.md) and [Docker migration](DOCKER.md#migration).

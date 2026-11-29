@@ -6,7 +6,8 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 const { configFiles } = require("../object/config-editor.js");
 const { backupPath } = require("../object/windows-config-file.js");
-const { publishFile } = require("../object/config-secrets.js");
+const loadConfig = require("../object/config-secrets.js");
+const { publishFile } = loadConfig;
 
 const windows = { skip: process.platform !== "win32", timeout: 60_000 };
 
@@ -85,5 +86,23 @@ test("Windows keeps a create-only destination and restores an interrupted replac
 	configFiles(config).recover();
 	assert.equal(readFileSync(config, "utf8"), "{previous: true}");
 	assert.equal(permissions(config).dacl, previous);
+	assert.equal(existsSync(backupPath(config)), false);
+});
+
+test("Windows startup migration publishes private secrets and preserves the configuration DACL", windows, t => {
+	const directory = workspace(t);
+	const config = join(directory, "custom config.json5");
+	const secrets = join(directory, "secrets.json5");
+	publishFile(config, "{accounts:[{data:[{cookie:'synthetic-cookie'}]}]}", true);
+	const previous = permissions(config, true).dacl;
+
+	const migrated = loadConfig(config);
+	assert.equal(migrated.cookies["account-1"], "synthetic-cookie");
+	assert.doesNotMatch(readFileSync(config, "utf8"), /synthetic-cookie/u);
+	assert.equal(permissions(config).dacl, previous);
+	const acl = permissions(secrets);
+	assert.equal(acl.protected, true);
+	assert.equal(acl.onlyCurrentUser, true);
+	assert.deepEqual(loadConfig(config), migrated);
 	assert.equal(existsSync(backupPath(config)), false);
 });

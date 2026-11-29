@@ -414,7 +414,7 @@ test("changed cookies stage a fresh account while general edits retain the logge
 	assert.deepEqual(HoyoLab.list, []);
 });
 
-test("a concurrent publication cannot produce a mixed configuration at startup", { skip: process.platform === "win32" }, t => {
+test("a concurrent publication cannot produce a mixed configuration at startup", t => {
 	const work = workspace(t);
 	const load = require("../object/config-secrets.js");
 	const config = { ...draft,

@@ -22,7 +22,7 @@ require.cache[require.resolve("../../commands/index.js")] = {
 	loaded: true,
 	exports: {
 		async loadCommands () {
-			const lock = process.platform === "linux" ? statSync("./data/cache-writer.lock") : null;
+			const lock = statSync("./data/cache-writer.lock", { throwIfNoEntry: false });
 			const seed = await app.Cache.get("seed");
 			if (!await app.Cache.set({ key: "seed", value: (seed ?? 0) + 1 })) {
 				throw new Error("Cache write failed");

@@ -10,11 +10,13 @@ function backupPath (path) {
 	return join(dirname(path), `.hoyoutils-secrets-backup-${key}.tmp`);
 }
 
-function run (operation) {
+function run (operation, lockFd) {
 	// The script is application code. Paths and file contents travel only through stdin.
 	command ??= Buffer.from(readFileSync(join(__dirname, "windows-config-file.ps1"), "utf8"), "utf16le").toString("base64");
 	const executable = win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 	const { status, error } = spawnSync(executable, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", command], {
+		// Keep the lock held if the calling process dies during publication or recovery.
+		stdio: lockFd === undefined ? "pipe" : ["pipe", "pipe", "pipe", lockFd],
 		input: JSON.stringify(operation),
 		encoding: "utf8",
 		windowsHide: true,
@@ -26,12 +28,12 @@ function run (operation) {
 	}
 }
 
-function publish (path, text, create) {
-	run({ path, text, create, backup: backupPath(path) });
+function publish (path, text, create, lockFd) {
+	run({ path, text, create, backup: backupPath(path) }, lockFd);
 }
 
-function recover (path) {
-	run({ path, backup: backupPath(path), recover: true });
+function recover (path, lockFd) {
+	run({ path, backup: backupPath(path), recover: true }, lockFd);
 }
 
 module.exports = { backupPath, publish, recover };

@@ -28,7 +28,7 @@ jobs:
       - run: git diff --exit-code
       - run: docker compose config --quiet
 
-  windows-config:
+  windows-storage:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,4 +37,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/windows-config-file.test.js tests/live-config.test.js
+      - run: >-
+          node --test
+          tests/windows-config-file.test.js
+          tests/config-secrets.test.js
+          tests/live-config.test.js
+          tests/cache-startup-lock.test.js
+          tests/cache-writer-coordination.test.js
+          tests/file-cache.test.js

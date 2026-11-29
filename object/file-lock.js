@@ -1,36 +1,79 @@
 const { spawnSync } = require("node:child_process");
 const { closeSync, constants, fstatSync, lstatSync, openSync } = require("node:fs");
 
-module.exports = function acquireFileLock (path) {
-	const flags = constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-	const fd = openSync(path, flags, 0o600);
+const windows = process.platform === "win32";
+const supportsFileLock = process.platform === "linux" || windows;
+// libuv's UV_FS_O_EXLOCK opts out of Win32 file sharing. Node may not export it.
+const windowsExclusive = constants.O_EXLOCK ?? 0x10000000;
+const statOptions = { bigint: true };
+
+function assertRegularLock (stat) {
+	if (!stat.isFile() || stat.nlink !== 1n) {
+		throw new Error("Invalid writer lock file");
+	}
+}
+
+function lockWithFlock (fd) {
+	// The lock stays with the inherited open file description after flock exits.
+	const result = spawnSync("flock", ["-n", "3"], {
+		stdio: ["ignore", "ignore", "inherit", fd],
+		timeout: 5000
+	});
+	if (result.error) {
+		throw result.error;
+	}
+	if (result.status !== 0) {
+		throw new Error(`flock exited with ${result.status ?? result.signal}`);
+	}
+}
+
+function verifyExclusiveOpen (path) {
+	let probe;
 	try {
-		const opened = fstatSync(fd, { bigint: true });
-		if (!opened.isFile() || opened.nlink !== 1n) {
-			throw new Error("Invalid writer lock file");
+		probe = openSync(path, "r");
+	}
+	catch (e) {
+		if (e.code === "EBUSY") {
+			return;
+		}
+		throw e;
+	}
+	// Fail closed if a Node/libuv build silently ignores the exclusive flag.
+	closeSync(probe);
+	throw new Error("Windows did not grant exclusive access to the writer lock");
+}
+
+function acquireFileLock (path) {
+	if (windows) {
+		// Windows lacks O_NOFOLLOW. Check the final path before and after open.
+		const existing = lstatSync(path, { ...statOptions, throwIfNoEntry: false });
+		if (existing) {
+			assertRegularLock(existing);
+		}
+	}
+	const exclusive = windows ? windowsExclusive : constants.O_NOFOLLOW | constants.O_NONBLOCK;
+	const fd = openSync(path, constants.O_CREAT | constants.O_RDWR | exclusive, 0o600);
+	try {
+		const opened = fstatSync(fd, statOptions);
+		assertRegularLock(opened);
+		if (windows) {
+			verifyExclusiveOpen(path);
+		}
+		else {
+			lockWithFlock(fd);
 		}
 
-		// flock operates on the inherited open file description. Keep fd open
-		// in Node so the kernel releases the lock only when the worker exits.
-		const result = spawnSync("flock", ["-n", "3"], {
-			stdio: ["ignore", "ignore", "inherit", fd],
-			timeout: 5000
-		});
-		if (result.error) {
-			throw result.error;
-		}
-		if (result.status !== 0) {
-			throw new Error(`flock exited with ${result.status ?? result.signal}`);
-		}
-
-		const current = lstatSync(path, { bigint: true });
-		if (opened.dev !== current.dev || opened.ino !== current.ino || current.nlink !== 1n) {
+		const current = lstatSync(path, statOptions);
+		assertRegularLock(current);
+		if (opened.dev !== current.dev || opened.ino !== current.ino) {
 			throw new Error("Writer lock identity changed");
 		}
-		return () => closeSync(fd);
+		return { fd, release: () => closeSync(fd) };
 	}
 	catch (e) {
 		closeSync(fd);
 		throw e;
 	}
-};
+}
+
+module.exports = { acquireFileLock, supportsFileLock };

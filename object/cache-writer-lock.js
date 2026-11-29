@@ -1,8 +1,8 @@
 const { mkdirSync } = require("node:fs");
-const acquireFileLock = require("./file-lock.js");
+const { acquireFileLock, supportsFileLock } = require("./file-lock.js");
 
 module.exports = function acquireCacheWriterLock () {
-	if (process.platform !== "linux") {
+	if (!supportsFileLock) {
 		return;
 	}
 
