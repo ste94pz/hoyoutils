@@ -23,6 +23,7 @@ const createSetup = () => {
 		}
 		return {
 			_element: element,
+			get dataset () { return (element[0]._dataset ??= {}); },
 			get innerHTML () { return element.html(); },
 			get onclick () { return element[0]._onclick; },
 			set onclick (value) { element[0]._onclick = value; },
@@ -340,3 +341,33 @@ for (const entry of [{ character: { uid: "222" } }, { character: { uid: "oops", 
 		assert.equal(setup.alerts.length, 1);
 	});
 }
+
+test("guided import preserves advanced settings and keeps them attached to the original entries", async () => {
+	const setup = createSetup();
+	const secondGroup = { id: 99, type: "genshin", active: false, data: [{ allowedPlatforms: []}]};
+	const config = {
+		loglevel: "warn",
+		userAgent: "custom-agent",
+		prefix: "?",
+		retry: { attempts: 2, delayMs: 200 },
+		crons: { checkIn: { mode: "cron", expression: "0 0 * * *", extra: "keep" } },
+		platforms: [{ id: 10, type: "telegram", active: false, webhook: { host: "127.0.0.1", port: 9001, extra: true } }],
+		accounts: [{ id: 11,
+			type: "genshin",
+			active: false,
+			data: [{
+				allowedPlatforms: [10],
+				stamina: { threshold: 150, check: false, persistent: false, extra: true }
+			}]}, secondGroup]
+	};
+	const roundTripped = await roundTrip(setup, JSON5.stringify(config));
+	for (const key of ["loglevel", "userAgent", "prefix", "retry"]) {
+		assert.deepEqual(roundTripped[key], config[key]);
+	}
+	assert.deepEqual(roundTripped.accounts[0].data[0].allowedPlatforms, [10]);
+	assert.equal(roundTripped.accounts[0].id, 11);
+	assert.equal(roundTripped.accounts[0].data[0].stamina.extra, true);
+	assert.deepEqual(roundTripped.accounts[1], secondGroup);
+	assert.equal(roundTripped.platforms[0].webhook.extra, true);
+	assert.equal(roundTripped.crons.checkIn.extra, "keep");
+});

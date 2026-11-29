@@ -13,7 +13,9 @@ config/
 secrets.json5
 **/secrets.json5
 .hoyoutils-secrets*
+.hoyoutils-config-transaction.json
 **/.hoyoutils-secrets*
+**/.hoyoutils-config-transaction.json
 config.js.bak
 .env
 .env.*

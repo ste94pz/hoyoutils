@@ -381,7 +381,7 @@ const loadConsumer = (relativePath) => {
 	const context = {
 		module: { exports: {} },
 		app,
-		require: name => name === "../../config.js" ? { crons: {} } : localRequire(name)
+		require: localRequire
 	};
 	vm.runInNewContext(fs.readFileSync(filename, "utf8"), context, { filename });
 	return context.module.exports;

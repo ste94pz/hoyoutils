@@ -169,7 +169,7 @@ class RandomizedScheduler {
 		}
 	}
 
-	async start () {
+	async start ({ arm = true } = {}) {
 		if (!this.stopped || this.running) {
 			return;
 		}
@@ -183,7 +183,9 @@ class RandomizedScheduler {
 			}
 			this.state = plan(this.options, previous, this.now(), this.random, this.utcWeekday);
 			await this.save();
-			this.arm();
+			if (arm) {
+				this.arm();
+			}
 		}
 		catch (e) {
 			this.fail();
@@ -194,6 +196,11 @@ class RandomizedScheduler {
 	stop () {
 		this.stopped = true;
 		this.clearTimer(this.timer);
+		this.cancelRecovery?.();
+	}
+
+	drain () {
+		return this.execution;
 	}
 
 	fail () {
@@ -206,8 +213,11 @@ class RandomizedScheduler {
 			return;
 		}
 		this.logger.info("Scheduler", `${this.name}: next execution ${new Date(this.state.nextRunAt).toISOString()}`);
-		this.timer = this.setTimer(() => this.tick().catch(() => this.fail()),
-			Math.max(1, Math.min(MAX_TIMEOUT, Math.ceil(this.state.nextRunAt - this.now()))));
+		this.timer = this.setTimer(() => {
+			this.execution = this.tick().catch(() => this.fail());
+			return this.execution;
+		},
+		Math.max(1, Math.min(MAX_TIMEOUT, Math.ceil(this.state.nextRunAt - this.now()))));
 	}
 
 	async tick () {
@@ -225,7 +235,15 @@ class RandomizedScheduler {
 			if (!daily || dailyDue(this.options, this.state, this.now(), utc)) {
 				const recovery = internet.waitForRecovery();
 				if (recovery) {
-					await recovery;
+					const cancelled = new Promise(resolve => {
+						this.cancelRecovery = resolve;
+					});
+					try {
+						await Promise.race([recovery, cancelled]);
+					}
+					finally {
+						this.cancelRecovery = undefined;
+					}
 					if (this.stopped) {
 						return;
 					}

@@ -1,0 +1,68 @@
+.action {
+    display: inline-flex;
+    padding: .6rem .85rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: .4rem;
+    font-weight: 650;
+}
+#settings { margin: 0; padding: 0; border: 0; min-width: 0; }
+#settings nav, .actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+#settings nav { margin: 1rem 0 .75rem; }
+#settings nav [aria-pressed="true"] { background: var(--primary); color: white; border-color: transparent; }
+#settings section { padding: clamp(.75rem, 3vw, 1.5rem); }
+#settings h2 { margin: 0 0 .25rem; font-size: 1.35rem; }
+.save-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    padding: .75rem 0;
+    margin-top: .75rem;
+    background: var(--backdrop);
+    border-bottom: 1px solid var(--border);
+}
+.save-bar #status { flex: 1 1 18rem; }
+.setting { min-width: 0; margin: .55rem 0; border: 1px solid var(--border); border-radius: .5rem; }
+.setting > summary { padding: .65rem .85rem; font-weight: 650; overflow-wrap: anywhere; }
+.setting-body { padding: 0 .7rem .75rem; }
+.setting:not(details) {
+    display: grid;
+    grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr);
+    gap: .4rem 1rem;
+    align-items: start;
+    padding: .55rem .75rem;
+}
+.field-label { align-self: start; font-weight: 600; overflow-wrap: anywhere; }
+.field-value { display: flex; gap: .35rem .5rem; flex-wrap: wrap; align-items: center; }
+.hint { color: var(--muted); }
+.field-value > .hint { flex-basis: 100%; }
+.field-actions { margin-top: .4rem; }
+.field-value .field-actions { margin-top: 0; }
+.setting input:not([type="checkbox"]), #settings select, .custom input {
+    max-width: 100%;
+    min-width: 0;
+    padding: .35rem .5rem;
+    border: 1px solid var(--border);
+    border-radius: .3rem;
+    font: inherit;
+}
+.field-value > input:not([type="checkbox"]), .value { flex: 1 1 13rem; }
+.value input { flex: 1 1 8rem; }
+.setting button, .add-row button { padding: .3rem .55rem; font-size: .9rem; }
+.add-row, .custom { margin-top: .6rem; }
+.custom summary { font-size: .9rem; }
+.portable { margin-top: 1rem; }
+@media (max-width: 650px) {
+    .setting:not(details) { grid-template-columns: minmax(0, 1fr); }
+    .setting-body { padding-inline: .35rem; }
+}
+.setting textarea {
+    min-height: 5rem;
+    flex-basis: 100%;
+    font: inherit;
+}

@@ -94,6 +94,13 @@ at startup only when the secrets file is absent. For a custom deployment,
 mount the parent directory and set `CONFIG_PATH` to the configuration file
 inside the container. Include both files in private configuration backups.
 
+To edit a running Compose service, start the configurator on the host with
+`CONFIG_PATH` pointing to the host-side file (for example
+`CONFIG_PATH=./config/config.json5 npm run setup`). Run it with the filesystem
+identity that owns the files and that the worker can read after replacement.
+The worker receives changes through the directory bind mount on filesystems
+that forward filesystem notifications.
+
 ## Published images (after manual publication)
 
 The intended registry is `ghcr.io/ste94pz/hoyoutils`. No image availability is

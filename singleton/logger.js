@@ -90,15 +90,13 @@ class Logger {
 
 		addColors(this.loggerLevels.colors);
 
-		const logLevel = config ?? "info";
-		if (logLevel) {
-			this.winstonLogger.transports[0].level = logLevel;
-			this.winstonLogger.info({ type: "System", text: t `Log level set to ${this.winstonLogger.transports[0].level}` });
-		}
-		else {
-			this.winstonLogger.transports[0].level = "info";
-			this.winstonLogger.info({ type: "System", text: t `Log level set to ${this.winstonLogger.transports[0].level}` });
-		}
+		this.setLevel(config);
+	}
+
+	setLevel (level) {
+		const consoleTransport = this.winstonLogger.transports[0];
+		consoleTransport.level = level || "info";
+		this.winstonLogger.info({ type: "System", text: t `Log level set to ${consoleTransport.level}` });
 	}
 
 	formatMessage (type, text) {

@@ -1,7 +1,9 @@
 # HoYoUtils setup
 
-- [Local configuration generator](config/index.html): open in a browser or run
-  `npm run setup` after `npm ci` to get the local file link.
+- Run `npm run setup` after `npm ci` and open the local configurator URL.
+  Use the guided editor to create or update both configuration files. Use
+  **Open JSON5 editor** to edit their text directly. See
+  [editing a running instance](../docs/INSTALLATION.md#edit-a-running-instance).
 - [Telegram](TELEGRAM.md)
 - [Discord webhook](DISCORD_WEBHOOK.md)
 - [Gotify](GOTIFY.md)

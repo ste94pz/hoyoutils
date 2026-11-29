@@ -1,0 +1,47 @@
+:root {
+    color-scheme: light dark;
+    font: 16px/1.5 system-ui, sans-serif;
+    --backdrop: #f0f4f3;
+    --surface: #fff;
+    --ink: #172a2a;
+    --muted: #435955;
+    --border: #b9ccc6;
+    --primary: #12675b;
+    --error: #9c2a26;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --backdrop: #14211f;
+        --surface: #1e302c;
+        --ink: #ecf3ef;
+        --muted: #bfcec8;
+        --border: #587069;
+        --primary: #176f62;
+        --error: #ffb1ac;
+    }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--backdrop); color: var(--ink); }
+main { max-width: 1180px; margin: auto; padding: clamp(1rem, 4vw, 3.5rem); }
+header, footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+h1 { margin: 0; font-size: clamp(1.75rem, 4vw, 2.7rem); letter-spacing: -.035em; }
+p { margin: .2rem 0 1rem; color: var(--muted); }
+a { color: inherit; text-underline-offset: .2em; }
+.files { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; margin: 1rem 0; align-items: start; }
+section { min-width: 0; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: .75rem; }
+label { display: flex; gap: .5rem; align-items: center; font-weight: 700; }
+code { color: var(--muted); font-size: .8rem; font-weight: 500; }
+textarea { display: block; min-height: 26rem; width: 100%; padding: .75rem; border: 1px solid var(--border); border-radius: .4rem; resize: vertical; font: .87rem/1.5 ui-monospace, monospace; tab-size: 4; }
+summary { cursor: pointer; }
+details textarea { margin-top: .75rem; }
+button { padding: .6rem .85rem; font: inherit; font-weight: 650; border: 1px solid var(--border); border-radius: .4rem; cursor: pointer; }
+button[type="submit"] { background: var(--primary); color: white; border-color: transparent; }
+button:disabled { opacity: .55; cursor: default; }
+#status { margin: 0; }
+#status[data-error] { color: var(--error); }
+@media (max-width: 740px) {
+    .files { grid-template-columns: 1fr; }
+    textarea { min-height: 18rem; }
+}

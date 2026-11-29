@@ -61,12 +61,13 @@ v2. Keep your account cookies private:
 git clone https://github.com/ste94pz/hoyoutils.git
 cd hoyoutils
 npm ci
-cp default.config.json5 config.json5
+npm run setup
 ```
 
-Edit `config.json5` using [the defaults](default.config.json5), or use
-`npm run setup` to get the link to the local generator.
-Configure cookies, games and notification platforms, then run `npm start`.
+Open the local configurator link. Set up cookies, games and notification
+platforms, then run `npm start`. Use the same configurator to edit the running
+instance. For manual setup, copy [the defaults](default.config.json5) to
+`config.json5` and edit the copy.
 For a direct Linux installation, provide `flock` on `PATH` (for example from
 util-linux).
 Existing configurations and `data/cache.json` remain compatible. Stop the old

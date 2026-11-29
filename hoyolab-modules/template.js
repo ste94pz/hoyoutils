@@ -397,12 +397,13 @@ module.exports = class HoyoLab {
 		if (!entry) {
 			return false;
 		}
-		let refresh = HoyoLab.#cookieRefreshes.get(ltuid);
+		const { account, platform } = entry;
+		let refresh = HoyoLab.#cookieRefreshes.get(account);
 		if (!refresh) {
-			const { account, platform } = entry;
-			refresh = Promise.resolve().then(() => HoyoLab.#refreshCookieAccount(account, platform))
-				.finally(() => HoyoLab.#cookieRefreshes.delete(ltuid));
-			HoyoLab.#cookieRefreshes.set(ltuid, refresh);
+			const registry = HoyoLab.list;
+			refresh = Promise.resolve().then(() => HoyoLab.#refreshCookieAccount(account, platform, registry))
+				.finally(() => HoyoLab.#cookieRefreshes.delete(account));
+			HoyoLab.#cookieRefreshes.set(account, refresh);
 		}
 		return await refresh;
 	}
@@ -415,7 +416,7 @@ module.exports = class HoyoLab {
 			return null;
 		}
 
-		const pending = HoyoLab.#cookieRefreshes.get(sent.ltuid_v2);
+		const pending = HoyoLab.#cookieRefreshes.get(entry.account);
 		if (pending) {
 			await pending;
 		}
@@ -438,7 +439,7 @@ module.exports = class HoyoLab {
 		return stringifyCookie(sent);
 	}
 
-	static async #refreshCookieAccount (account, platform) {
+	static async #refreshCookieAccount (account, platform, registry) {
 		try {
 			const result = await platform.updateCookie(account);
 			if (!result.success) {
@@ -446,7 +447,7 @@ module.exports = class HoyoLab {
 				return false;
 			}
 
-			for (const item of HoyoLab.list.flatMap(instance => [...instance.data, ...instance.accounts])) {
+			for (const item of registry.flatMap(instance => [...instance.data, ...instance.accounts])) {
 				const cookie = parseCookie(item.cookie);
 				if (cookie.ltuid_v2 === account.ltuid) {
 					item.cookie = stringifyCookie({
@@ -765,12 +766,15 @@ module.exports = class HoyoLab {
 		};
 	}
 
-	static create (type, config) {
+	static create (type, config, { strict = false } = {}) {
 		try {
 			const InstancePlatform = require(`./${type}/index.js`);
 			return new InstancePlatform(config);
 		}
 		catch (e) {
+			if (strict) {
+				throw e;
+			}
 			console.log(t `Failed to create platform ${type}.`);
 			console.error(e);
 		}

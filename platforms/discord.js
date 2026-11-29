@@ -1,4 +1,5 @@
 const { t } = require("../localization/index.js");
+const commands = require("../object/command-lifecycle.js");
 
 const {
 	ChannelType,
@@ -34,7 +35,7 @@ module.exports = class DiscordController extends require("./template.js") {
 		}
 	}
 
-	async connect () {
+	async connect ({ staged = false } = {}) {
 		this.client = new Client({
 			intents: [
 				GatewayIntentBits.Guilds,
@@ -43,10 +44,18 @@ module.exports = class DiscordController extends require("./template.js") {
 			]
 		});
 
-		this.initListeners();
+		if (!staged) {
+			this.initListeners();
+		}
 		await this.client.login(this.token);
 
-		await this.registerSlashCommands();
+		if (!staged) {
+			await this.registerSlashCommands();
+		}
+	}
+
+	destroy () {
+		return this.client?.destroy();
 	}
 
 	initListeners () {
@@ -86,12 +95,12 @@ module.exports = class DiscordController extends require("./template.js") {
 					? commandArgs.slice(2)
 					: commandArgs.slice(1);
 
-				await this.handleCommand({
+				await commands.run(() => this.handleCommand({
 					command,
 					args,
 					channelData: messageData.channel,
 					userData: author
-				});
+				}));
 			}
 		});
 
@@ -108,13 +117,13 @@ module.exports = class DiscordController extends require("./template.js") {
 			const channelData = interaction.channel;
 			const userData = interaction.user;
 
-			await this.handleCommand({
+			await commands.run(() => this.handleCommand({
 				interaction,
 				command: commandName,
 				args,
 				channelData,
 				userData
-			});
+			}));
 		});
 	}
 
@@ -247,12 +256,8 @@ module.exports = class DiscordController extends require("./template.js") {
 
 			app.Logger.info("Discord", t `Successfully registered ${commands.length} application command(s).`);
 		}
-		catch (e) {
-			app.Logger.error("Discord", {
-				message: t("Failed to register application commands"),
-				error: e.message
-			});
-			console.error(e);
+		catch {
+			app.Logger.error("Discord", t("Failed to register application commands"));
 		}
 	}
 

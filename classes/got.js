@@ -1,5 +1,8 @@
 const { t } = require("../localization/index.js");
 
+const { AsyncLocalStorage } = require("node:async_hooks");
+const stagedRequests = new AsyncLocalStorage();
+
 const nameSymbol = Symbol.for("name");
 
 let gotModule;
@@ -30,7 +33,7 @@ class StaticGot {
 			return identifier;
 		}
 		else if (typeof identifier === "string") {
-			return StaticGot.data.find((i) => i[nameSymbol] === identifier) ?? null;
+			return (stagedRequests.getStore() ?? StaticGot.data)?.find((i) => i[nameSymbol] === identifier) ?? null;
 		}
 		else {
 			throw new app.Error({
@@ -40,7 +43,19 @@ class StaticGot {
 		}
 	}
 
+	static isStaging () {
+		return stagedRequests.getStore() !== undefined;
+	}
+
+	static withData (requests, run) {
+		return stagedRequests.run(requests, run);
+	}
+
 	static async importData (definitions) {
+		StaticGot.data = StaticGot.buildData(definitions);
+	}
+
+	static buildData (definitions) {
 		if (!Array.isArray(definitions)) {
 			throw new app.Error({
 				message: t("Definitions must be provided as an array")
@@ -79,7 +94,7 @@ class StaticGot {
 			count++;
 		}
 
-		StaticGot.data = result;
+		return result;
 	}
 
 	static async importSpecific (...definitions) {

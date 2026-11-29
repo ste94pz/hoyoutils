@@ -17,15 +17,16 @@
 2. Run `npm ci` to install the dependencies.
 3. You can configure your config using one of the following methods:
 
-    1. **Using the setup script.** Run this command from the project root.
+    1. **Using the web configurator.** Run this command from the project root.
 
        ```bash
        npm run setup
        ```
 
-       Open the printed `file://` link from a graphical session that has access
-       to the checkout. If your terminal cannot open the link, copy it into
-       your browser's address bar.
+       Open the printed local URL. Add cookies and platform tokens in
+       **Credentials**, configure your games and notification platforms, and
+       save. Keep the URL private while the configurator is running. Press
+       Ctrl+C in that terminal to close the configurator.
 
     2. **Manual configuration.** Copy `default.config.json5` to `config.json5`.
 
@@ -35,12 +36,49 @@
 
        Open `config.json5` and update your settings.
 
-4. Follow the instructions in the `default.config.json5` or `config.json5` file.
-5. Run the application:
+4. Run the application:
 
    ```bash
    npm start
    ```
+
+### Edit a running instance
+
+Run `npm run setup` in a separate terminal as the user that owns the
+configuration. Set `CONFIG_PATH` to the same file the worker uses when it
+differs from `./config.json5`. For example:
+
+```bash
+CONFIG_PATH=/srv/hoyoutils/config.json5 npm run setup
+```
+
+The guided editor loads both files and lets you save settings and credentials
+together. Use **Add a setting** to add optional fields. Use **Open JSON5
+editor** to edit both files directly or preserve their comments and formatting.
+The guided editor rewrites any file whose settings you change. Leave a
+definition in both **Game accounts** and **Notifications** and clear **Enabled**
+to disable it. Both editors validate the configuration and detect changes made
+since you loaded the files. The configurator listens on `127.0.0.1` and uses a
+private access link for each launch. Set `SETUP_PORT` to select a local port.
+For a remote host, forward that same loopback port over SSH and open the printed
+URL through the tunnel.
+
+The worker watches the directory for changes to the selected configuration
+file and the adjacent `secrets.json5`. This also handles editors that replace
+files by rename. It uses filesystem notifications with a short debounce;
+the directory or bind mount must deliver those notifications. Account and
+platform changes may require new logins or connections. A rejected reload keeps
+the last active settings. Check the worker log for `Configuration reloaded.`
+or a rejection message. For a change spanning both files, save them together
+in the web editor. If a save is interrupted, reopening the configurator or
+starting the worker recovers its journal before reading the files. In-flight
+scheduled jobs and admitted commands finish before affected resources switch.
+Telegram webhook deliveries can retry during the switch. An open Telegram
+redemption prompt may need to be started again after a configuration change.
+Test notifications are sent at startup according to `testNotification.enabled`.
+
+Environment variables, the selected configuration path, and the directory
+mount are chosen when the worker starts.
 
 ### Separate secrets file
 
@@ -59,7 +97,7 @@ settings, rewrites JSON5 without comments and removes credential placeholders.
 A config with only placeholders starts without creating or rewriting files,
 provided that no active platform or cookie reference requires credentials.
 
-Edit both files with HoYoUtils stopped. In the main file, each migrated account
+In the main file, each migrated account
 cookie becomes a `cookieKey` reference. Notification platform settings stay in
 the main file, and credentials in `secrets.json5` use the corresponding numeric
 platform IDs. For example, the secrets file might contain:
@@ -84,15 +122,24 @@ any credential fields left in the configuration block startup, even if their
 values match. If migration stopped after writing the secrets file, complete
 the separation manually. Check the saved values, replace inline cookies with
 their `cookieKey` references and remove the remaining credential fields from
-the main file. On Unix-like systems other than Linux, an abrupt shutdown during
-migration can leave an empty
-`.hoyoutils-secrets.lockdir`. Remove that directory only while every HoYoUtils
+the main file. On platforms other than Linux, an interrupted save or migration
+can leave an empty `.hoyoutils-secrets.lockdir`. Remove that directory
+only while every HoYoUtils
 process using the configuration is stopped, then retry.
 
 Keep the configuration directory private and back up both files together.
 See the [Docker configuration layout](DOCKER.md#configuration-directory).
 
 #### Manual setup on Windows
+
+The web configurator requires Windows PowerShell and NTFS permissions to
+create, replace and remove files in the configuration directory. It creates
+new files and transaction data with an ACL restricted to the Windows account
+running the configurator. It uses `ReplaceFileW` to preserve the DACL on
+existing files. Run the configurator and worker under the same Windows
+account, and keep the configuration directory private.
+
+For manual setup or manual migration of inline credentials:
 
 1. With HoYoUtils stopped, create `secrets.json5` beside `config.json5` on
    NTFS. In the file's **Properties → Security → Advanced**, disable inherited
@@ -136,9 +183,8 @@ notifications, logs, errors, and the setup generator. An exact regional catalog
 (`it.js`). English and Italian are included; unsupported software locales and
 missing translations fall back to English without changing the configured API
 locale. For example, `language: 'ja-jp'` still requests Japanese from HoYoLAB
-while the software uses English. Restart the application after changing its
-language. Game names, command names, configuration keys, and API-provided text
-are not translated by the software.
+while the software uses English. Game names, command names, configuration keys,
+and API-provided text are not translated by the software.
 
 The setup generator switches language when this field changes or a configuration
 is imported, and preserves the locale when exporting. Startup errors before a

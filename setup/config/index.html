@@ -165,7 +165,7 @@
 </head>
 
 <body>
-    <button class="dark-mode-toggle" onclick="toggleDarkMode()" data-i18n="Toggle Dark Mode">Toggle Dark Mode</button>
+    <button class="dark-mode-toggle" id="darkModeToggle" data-i18n="Toggle Dark Mode">Toggle Dark Mode</button>
     <h1>HoYoUtils — <span data-i18n="Config.json5 Generator">Config.json5 Generator</span></h1>
     <p class="small-text">
         <span data-i18n="created by">created by</span> <a href="https://github.com/Capoouo">Capoouo</a> |
@@ -770,13 +770,14 @@
     </div>
 
     <!-- Generate and Download Config Button -->
-    <button onclick="generateConfig()" data-i18n="Generate and Download config.json5">Generate and Download config.json5</button>
+    <a href="/">Back to configurator</a>
+    <button id="downloadConfig" data-i18n="Generate and Download config.json5">Generate and Download config.json5</button>
 
     <!-- JavaScript -->
     <script src="../../localization/index.js"></script>
     <script src="catalogs.js"></script>
     <script src="localization.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/json5@2.2.1/dist/index.min.js"></script>
+    <script src="/vendor/json5.js"></script>
     <script>
         const { t } = HoyoLabI18n;
 
@@ -856,7 +857,35 @@
             statusElement.classList.add(isError ? 'status-error' : 'status-success');
         }
 
-        let importedCookies;
+        let importedConfig = {};
+        let importedAccounts = Object.create(null);
+        let importedRows = [];
+
+        function preserveFields(original, edited, optional = []) {
+            const extras = Object.fromEntries(Object.entries(original || {}).filter(([name]) => !optional.includes(name)));
+            const fields = Object.entries(edited).map(([name, value]) => [
+                name, value && typeof value === 'object' && !Array.isArray(value)
+                    ? preserveFields(original?.[name], value)
+                    : value
+            ]);
+            return { ...extras, ...Object.fromEntries(fields) };
+        }
+
+        function preserveOrder(original, edited, visible) {
+            const pending = new Map(edited.map(entry => [entry.type, entry]));
+            const result = (Array.isArray(original) ? original : []).map(entry => {
+                if (visible[entry?.type] !== entry || !pending.has(entry.type)) return entry;
+                const replacement = pending.get(entry.type);
+                pending.delete(entry.type);
+                return replacement;
+            });
+            return [...result, ...pending.values()];
+        }
+
+        function preserveAccountRow(element, edited) {
+            return preserveFields(importedRows[element.dataset.importIndex], edited,
+                ['cookie', 'cookieKey', 'character', 'redeemCode', 'weekliesCheck']);
+        }
         let importedPlatforms = {};
         let extraPlatforms = [];
 
@@ -872,7 +901,7 @@
             applyPlatformConfig(config.platforms);
             applyCronConfig(config.crons);
             applyAccountConfig(config.accounts);
-            importedCookies = config.cookies;
+            importedConfig = config;
             recalculateAccountNumbers();
         }
 
@@ -891,7 +920,10 @@
             const platformByType = Object.create(null);
             extraPlatforms = [];
             for (const platform of Array.isArray(platforms) ? platforms : []) {
-                if (!platform || !['discord', 'telegram', 'webhook', 'gotify'].includes(platform.type)) continue;
+                if (!platform || !['discord', 'telegram', 'webhook', 'gotify'].includes(platform.type)) {
+                    if (platform) extraPlatforms.push(platform);
+                    continue;
+                }
                 if (platformByType[platform.type]) {
                     extraPlatforms.push(platform);
                 } else {
@@ -1020,6 +1052,12 @@
                     throw new Error(`Unknown schedule mode for ${name}`);
                 }
             }
+            for (const name of Object.keys(cronDefaults)) {
+                const previous = importedCrons[name];
+                if (previous?.mode === crons[name].mode) {
+                    crons[name] = preserveFields(previous, crons[name], ['expression', 'min', 'max', 'start', 'end']);
+                }
+            }
             crons.whitelist = document.getElementById('whitelist').value.split(',').map(item => item.trim()).filter(Boolean);
             crons.blacklist = document.getElementById('blacklist').value.split(',').map(item => item.trim()).filter(Boolean);
             crons.dailiesReminderHour = parseInt(document.getElementById('dailiesReminderHour').value || document.getElementById('dailiesReminderHour').placeholder, 10);
@@ -1029,10 +1067,12 @@
         }
 
         function applyAccountConfig(accounts) {
-            const accountByType = {};
+            const accountByType = Object.create(null);
+            importedRows = [];
+            importedAccounts = accountByType;
             if (Array.isArray(accounts)) {
                 accounts.forEach(function (entry) {
-                    if (entry && entry.type) {
+                    if (entry && entry.type && !accountByType[entry.type]) {
                         accountByType[entry.type] = entry;
                     }
                 });
@@ -1100,6 +1140,8 @@
             const accountNodes = container.querySelectorAll('.account');
             accountNodes.forEach(function (accountNode, index) {
                 const entry = entries[index] || null;
+                accountNode.dataset.importIndex = importedRows.length;
+                importedRows.push(entry);
                 filler(accountNode, entry);
             });
         }
@@ -1365,6 +1407,8 @@
             return defaults;
         }
 
+        document.getElementById('darkModeToggle').onclick = toggleDarkMode;
+        document.getElementById('downloadConfig').onclick = () => generateConfig();
         function generateConfig() {
             try {
                 document.querySelectorAll('.account').forEach(readCharacterSelection);
@@ -1396,15 +1440,17 @@
             const webhookUrl = document.getElementById('webhookUrl').value;
             const gotifyToken = document.getElementById('gotifyToken').value;
             const config = {
-                ...(importedCookies && { cookies: importedCookies }),
-                loglevel: 'info',
+                ...importedConfig,
+                loglevel: importedConfig.loglevel ?? 'info',
                 language: document.getElementById('language').value || 'en-us',
-                userAgent: 'Custom fork of HoyoLabAuto: github.com/torikushiii/hoyolab-auto',
+                userAgent: importedConfig.userAgent ?? 'Custom fork of HoyoLabAuto: github.com/torikushiii/hoyolab-auto',
                 // Test notification settings
                 testNotification: {
-                enabled: testNotifyEnabled,
+                    ...importedConfig.testNotification,
+                    enabled: testNotifyEnabled,
                 },
                 notifications: {
+                    ...importedConfig.notifications,
                     checkIn: document.getElementById('checkInNotifications').value,
                 },
                 platforms: [
@@ -1445,8 +1491,7 @@
                         ...(gotifyToken && { token: gotifyToken }),
                         priority: gotifyPriority,
                         ...(gotifyPriorities && { priorities: gotifyPriorities }),
-                    },
-                    ...extraPlatforms
+                    }
                 ],
                 crons: exportCronConfig(),
                 accounts: [
@@ -1487,14 +1532,14 @@
             const genshinAccounts = document.querySelectorAll('#genshinaccounts .account');
             genshinAccounts.forEach(accountElement => {
                 const accountData = extractAccountData(accountElement, true);
-                config.accounts[2].data.push(accountData);
+                config.accounts[2].data.push(preserveAccountRow(accountElement, accountData));
             });
 
             // Honkai: Star Rail accounts
             const starrailAccounts = document.querySelectorAll('#starrailaccounts .account');
             starrailAccounts.forEach(accountElement => {
                 const accountData = extractAccountData(accountElement, false);
-                config.accounts[3].data.push(accountData);
+                config.accounts[3].data.push(preserveAccountRow(accountElement, accountData));
             });
 
             // Zenless accounts
@@ -1513,7 +1558,7 @@
                         userId: accountElement.querySelector('input[id*="zenlessuserId"]').value || null,
                     }
                 };
-                config.accounts[4].data.push(accountData);
+                config.accounts[4].data.push(preserveAccountRow(accountElement, accountData));
             });
 
             // Honkai Impact 3rd accounts
@@ -1522,7 +1567,7 @@
                 const accountData = {
                     ...readAccountCookie(accountElement),
                 };
-                config.accounts[0].data.push(accountData);
+                config.accounts[0].data.push(preserveAccountRow(accountElement, accountData));
             });
 
             // Tears of Themis accounts
@@ -1534,8 +1579,25 @@
                         redeemCode: accountElement.querySelector('select[id*="tearsredeemCode"]').value === 'true',
                     }),
                 };
-                config.accounts[1].data.push(accountData);
+                config.accounts[1].data.push(preserveAccountRow(accountElement, accountData));
             });
+
+            config.accounts = preserveOrder(importedConfig.accounts, config.accounts.map(group => {
+                const original = importedAccounts[group.type];
+                return { ...original, ...group, id: original?.id ?? group.id };
+            }), importedAccounts);
+            config.platforms = preserveOrder(importedConfig.platforms, config.platforms.map(platform => {
+                const original = importedPlatforms[platform.type];
+                const optional = platform.type === 'webhook' ? ['url'] : ['token'];
+                const merged = preserveFields(original, platform, optional);
+                if (platform.type === 'telegram' && original?.webhook) {
+                    const webhook = preserveFields(original.webhook, platform.webhook || {},
+                        ['host', 'port', 'secretToken']);
+                    if (Object.keys(webhook).length > 0) merged.webhook = webhook;
+                    else delete merged.webhook;
+                }
+                return merged;
+            }), importedPlatforms);
 
             const json5Str = JSON5.stringify(config, null, 2);
             const blob = new Blob([json5Str], { type: "application/json" });

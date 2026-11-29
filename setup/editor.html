@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>HoYoUtils Configurator</title>
+    <link rel="stylesheet" href="/editor.css">
+    <script src="/config-session.js" defer></script>
+    <script src="/editor.js" defer></script>
+</head>
+<body>
+    <main>
+        <header>
+            <div>
+                <h1>HoYoUtils JSON5 Editor</h1>
+                <p>Edit the files used by your HoYoUtils instance.</p>
+            </div>
+            <a href="/">Open guided editor</a>
+        </header>
+        <form id="editor">
+            <div class="files">
+                <section>
+                    <label for="config">Configuration <code>JSON5</code></label>
+                    <p>Accounts, notification platforms, schedules and general settings.</p>
+                    <textarea id="config" name="config" spellcheck="false" autocomplete="off" autocapitalize="off" disabled></textarea>
+                </section>
+                <section>
+                    <label for="secrets">Credentials <code>secrets.json5</code></label>
+                    <p>Cookies, platform tokens and webhook secrets.</p>
+                    <details id="credentials">
+                        <summary>Show credentials editor</summary>
+                        <textarea id="secrets" name="secrets" aria-label="Credentials" spellcheck="false" autocomplete="off" autocapitalize="off" disabled></textarea>
+                    </details>
+                </section>
+            </div>
+            <footer>
+                <div>
+                    <button id="save" type="submit" disabled>Save configuration</button>
+                    <button id="reload" type="button">Reload files</button>
+                </div>
+                <p id="status" aria-live="polite">Loading files…</p>
+            </footer>
+        </form>
+    </main>
+</body>
+</html>

@@ -5,6 +5,7 @@ const JSON5 = require("json5");
 const { t, setLanguage } = require("../localization/index.js");
 const acquireFileLock = require("./file-lock.js");
 
+const journalName = ".hoyoutils-config-transaction.json";
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const isSecret = value => typeof value === "string" && value.trim().length > 0;
 const serialize = data => `${JSON5.stringify(data, null, 4)}\n`;
@@ -37,7 +38,6 @@ function readConfig (path) {
 		if (!isObject(config)) {
 			throw new Error();
 		}
-		setLanguage(config.language);
 		return { config, text };
 	}
 	catch (e) {
@@ -53,7 +53,7 @@ function readConfig (path) {
 	}
 }
 
-function readSecrets (path) {
+function readSecrets (path, raw = false) {
 	let current;
 	try {
 		current = fs.lstatSync(path, { bigint: true });
@@ -86,7 +86,8 @@ function readSecrets (path) {
 			throw new Error(t `The secrets file (${path}) must have verifiable mode 600.`);
 		}
 		try {
-			return JSON5.parse(fs.readFileSync(fd, "utf8"));
+			const text = fs.readFileSync(fd, "utf8");
+			return raw ? text : JSON5.parse(text);
 		}
 		catch {
 			// The parser may quote some of the input.
@@ -232,7 +233,10 @@ function prepare (config, path, existing) {
 	return { needsMigration, secrets: { cookies, platforms: platformSecrets } };
 }
 
-function publishFile (path, data, create = false) {
+function publishFile (path, text, create = false) {
+	if (process.platform === "win32") {
+		return require("./windows-config-file.js").publish(path, text, create);
+	}
 	const temporary = join(dirname(path), `.hoyoutils-secrets-${randomUUID()}.tmp`);
 	const fd = fs.openSync(temporary, "wx", 0o600);
 	try {
@@ -241,7 +245,7 @@ function publishFile (path, data, create = false) {
 			if ((fs.fstatSync(fd).mode & 0o7777) !== 0o600) {
 				throw new Error();
 			}
-			fs.writeFileSync(fd, serialize(data), "utf8");
+			fs.writeFileSync(fd, text, "utf8");
 			fs.fsyncSync(fd);
 		}
 		finally {
@@ -263,6 +267,9 @@ function publishFile (path, data, create = false) {
 }
 
 function syncDirectory (dir) {
+	if (process.platform === "win32") {
+		return;
+	}
 	const fd = fs.openSync(dir, "r");
 	try {
 		fs.fsyncSync(fd);
@@ -272,23 +279,43 @@ function syncDirectory (dir) {
 	}
 }
 
-function load (configPath, secretsPath) {
+function stamp (path) {
+	const stat = fs.statSync(path, { bigint: true, throwIfNoEntry: false });
+	return stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+}
+
+function load (configPath, secretsPath, { localize = false } = {}) {
+	const journal = join(dirname(configPath), journalName);
+	const changed = () => new Error("Configuration files are being updated. Retry after the save finishes.");
+	if (fs.existsSync(journal)) {
+		throw changed();
+	}
+	const before = [stamp(configPath), stamp(secretsPath)];
 	const { config, text } = readConfig(configPath);
-	return { config, text, ...prepare(config, secretsPath, readSecrets(secretsPath)) };
+	if (localize) {
+		setLanguage(config.language);
+	}
+	const secrets = readSecrets(secretsPath);
+	if (fs.existsSync(journal) || before[0] !== stamp(configPath) || before[1] !== stamp(secretsPath)) {
+		throw changed();
+	}
+	return { config, text, ...prepare(config, secretsPath, secrets) };
+}
+
+function lockDirectory (dir) {
+	if (process.platform === "linux") {
+		return acquireFileLock(join(dir, ".hoyoutils-secrets.lock"));
+	}
+	const lock = join(dir, ".hoyoutils-secrets.lockdir");
+	fs.mkdirSync(lock, { mode: 0o700 });
+	return () => fs.rmdirSync(lock);
 }
 
 function migrate (configPath, secretsPath) {
 	const dir = dirname(configPath);
 	let release;
 	try {
-		if (process.platform === "linux") {
-			release = acquireFileLock(join(dir, ".hoyoutils-secrets.lock"));
-		}
-		else {
-			const lock = join(dir, ".hoyoutils-secrets.lockdir");
-			fs.mkdirSync(lock, { mode: 0o700 });
-			release = () => fs.rmdirSync(lock);
-		}
+		release = lockDirectory(dir);
 	}
 	catch {
 		throw new Error(t `Could not lock the configuration for secrets migration (${configPath}). Check directory permissions and concurrent startup.`);
@@ -304,10 +331,10 @@ function migrate (configPath, secretsPath) {
 			if (!stat.isFile() || stat.nlink !== 1 || fs.readFileSync(configPath, "utf8") !== state.text) {
 				throw new Error();
 			}
-			publishFile(secretsPath, state.secrets, true);
+			publishFile(secretsPath, serialize(state.secrets), true);
 			// Keep the original config until the secrets have been made durable.
 			syncDirectory(dir);
-			publishFile(configPath, state.config);
+			publishFile(configPath, serialize(state.config));
 			syncDirectory(dir);
 		}
 		catch {
@@ -320,20 +347,16 @@ function migrate (configPath, secretsPath) {
 	}
 }
 
-module.exports = path => {
+function paths (path) {
 	const configPath = resolve(path);
 	const secretsPath = join(dirname(configPath), "secrets.json5");
 	if (configPath === secretsPath) {
 		throw new Error(t `The configuration file must be separate from the secrets file (${secretsPath}).`);
 	}
-	let state = load(configPath, secretsPath);
-	if (state.needsMigration) {
-		if (process.platform === "win32") {
-			throw new Error(t `Windows requires manual credential migration. Move the credentials to (${secretsPath}), restrict its NTFS permissions, and remove credential fields from (${configPath}).`);
-		}
-		state = migrate(configPath, secretsPath);
-	}
-	const { config, secrets } = state;
+	return { configPath, secretsPath };
+}
+
+function resolveCredentials ({ config, secrets }) {
 	if (Object.keys(secrets.cookies).length > 0) {
 		config.cookies = { ...secrets.cookies };
 	}
@@ -348,4 +371,21 @@ module.exports = path => {
 		}
 	}
 	return config;
-};
+}
+
+function loadConfig (path, { reload = false } = {}) {
+	const { configPath, secretsPath } = paths(path);
+	let state = load(configPath, secretsPath, { localize: !reload });
+	if (state.needsMigration) {
+		if (reload) {
+			throw new Error("Separate inline credentials before reloading.");
+		}
+		if (process.platform === "win32") {
+			throw new Error(t `Windows requires manual credential migration. Move the credentials to (${secretsPath}), restrict its NTFS permissions, and remove credential fields from (${configPath}).`);
+		}
+		state = migrate(configPath, secretsPath);
+	}
+	return resolveCredentials(state);
+}
+
+module.exports = Object.assign(loadConfig, { paths, prepare, resolveCredentials, readSecrets, serialize, journalName, publishFile, syncDirectory, lockDirectory });

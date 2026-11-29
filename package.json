@@ -12,8 +12,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test:redemption": "node --test tests/redemption-request.test.js",
-    "presetup": "npm run localization:index",
-    "setup": "node scripts/print-setup-link.js"
+    "setup": "node setup/server.js"
   },
   "engines": {
     "node": ">=20.0"

@@ -2,12 +2,12 @@ const { t } = require("../localization/index.js");
 const { randomUUID } = require("node:crypto");
 const { confirmationPrompt, redeemForCommand } = require("../commands/redeem/index.js");
 const internet = require("../object/internet-connection.js");
+const commands = require("../object/command-lifecycle.js");
 const TelegramWebhook = require("./telegram-webhook.js");
 
 module.exports = class Telegram extends require("./template.js") {
 	lastUpdatedId = 0;
 	firstRun = true;
-	disableNotification = false;
 	messageListeners = [];
 
 	handlingCallbackQuery = false;
@@ -16,6 +16,8 @@ module.exports = class Telegram extends require("./template.js") {
 	#pollDelay = 5000;
 	#pollFailures = 0;
 	#destroyed = false;
+	#staged;
+	#pollRequest;
 	#redemptionConfirmation;
 	#cancelUserInput;
 	#incomingChatId;
@@ -28,8 +30,9 @@ module.exports = class Telegram extends require("./template.js") {
 		"/redeem"
 	];
 
-	constructor (config) {
+	constructor (config, { staged = false } = {}) {
 		super("telegram", config);
+		this.#staged = staged;
 
 		if (!this.chatId) {
 			throw new app.Error({
@@ -58,16 +61,48 @@ module.exports = class Telegram extends require("./template.js") {
 				throw new Error(t("Invalid Telegram webhook listen address"));
 			}
 			const listener = new TelegramWebhook(secretToken, {
-				authorize: update => this.#isAuthorizedUpdate(update),
+				authorize: update => this.#staged ? undefined : this.#isAuthorizedUpdate(update),
 				dispatch: update => this.processMessageUpdates([update])
 			});
 			this.#webhook = { listener, host, port };
 		}
-		else if (mode === "polling") {
+		else if (mode !== "polling") {
+			throw new Error(t("Invalid Telegram update mode"));
+		}
+		else if (!staged) {
 			this.#pollTimer = setTimeout(() => this.connect(), this.#pollDelay);
 		}
-		else {
-			throw new Error(t("Invalid Telegram update mode"));
+	}
+
+	get webhookAddress () {
+		return this.#webhook;
+	}
+
+	cancelPendingInput () {
+		this.#cancelUserInput?.();
+		this.#redemptionConfirmation?.resolve(false);
+	}
+
+	pauseWebhook () {
+		return this.#webhook?.listener.pause();
+	}
+
+	resumeWebhook () {
+		this.#webhook?.listener.resume();
+	}
+
+	disconnectWebhook () {
+		return this.#webhook?.listener.disconnect();
+	}
+
+	activate (previous) {
+		this.#staged = false;
+		if (previous?.token === this.token) {
+			this.lastUpdatedId = previous.lastUpdatedId;
+			this.firstRun = previous.firstRun;
+		}
+		if (!this.#webhook) {
+			void this.connect();
 		}
 	}
 
@@ -106,6 +141,9 @@ module.exports = class Telegram extends require("./template.js") {
 			this.#pollDelay = 5000;
 		}
 		catch (e) {
+			if (this.#destroyed) {
+				return;
+			}
 			this.#pollFailures++;
 			const statusCode = e?.args?.statusCode;
 			const retryAfter = e?.args?.body?.parameters?.retry_after;
@@ -123,13 +161,14 @@ module.exports = class Telegram extends require("./template.js") {
 	destroy () {
 		this.#destroyed = true;
 		clearTimeout(this.#pollTimer);
-		this.#webhook?.listener.destroy();
-		this.#cancelUserInput?.();
-		this.#redemptionConfirmation?.resolve(false);
+		this.#pollRequest?.cancel?.();
+		const closed = this.#webhook?.listener.destroy();
+		this.cancelPendingInput();
+		return closed;
 	}
 
 	async #getUpdates () {
-		const res = await app.Got("API", {
+		this.#pollRequest = app.Got("API", {
 			url: `https://api.telegram.org/bot${this.token}/getUpdates`,
 			method: "POST",
 			responseType: "json",
@@ -139,6 +178,14 @@ module.exports = class Telegram extends require("./template.js") {
 				allowed_updates: ["message", "callback_query"]
 			}
 		});
+
+		let res;
+		try {
+			res = await this.#pollRequest;
+		}
+		finally {
+			this.#pollRequest = undefined;
+		}
 
 		if (this.#destroyed) {
 			return;
@@ -162,8 +209,10 @@ module.exports = class Telegram extends require("./template.js") {
 		const { result } = res.body;
 
 		if (result.length > 0) {
-			await this.processMessageUpdates(result);
-			this.lastUpdatedId = result[result.length - 1].update_id;
+			await commands.run(async () => {
+				await this.processMessageUpdates(result);
+				this.lastUpdatedId = result[result.length - 1].update_id;
+			});
 		}
 	}
 
@@ -296,8 +345,10 @@ module.exports = class Telegram extends require("./template.js") {
 							game = "genshin";
 						}
 
-						const res = await redeemForCommand(game, uid, code, code => this.#confirmRedemption(from.id, code));
-						await this.send(res.reply, { parse_mode: undefined });
+						await commands.run(async () => {
+							const res = await redeemForCommand(game, uid, code, code => this.#confirmRedemption(from.id, code));
+							await this.send(res.reply, { parse_mode: undefined });
+						});
 					}
 					return;
 				}
@@ -314,7 +365,7 @@ module.exports = class Telegram extends require("./template.js") {
 	}
 
 	async #confirmRedemption (userId, code) {
-		if (this.#destroyed) {
+		if (this.#destroyed || !commands.accepting) {
 			return false;
 		}
 		const prefix = `redeem-confirm:${randomUUID()}:`;
@@ -391,7 +442,7 @@ module.exports = class Telegram extends require("./template.js") {
 	#isAuthorizedUpdate (update) {
 		const callback = update?.callback_query;
 		const chat = callback ? callback.message?.chat : update?.message?.chat;
-		return !this.#destroyed && !(callback && update.message)
+		return !this.#destroyed && !this.#staged && !(callback && update.message)
 			&& this.#incomingChatId !== undefined && chat?.id === this.#incomingChatId;
 	}
 

@@ -1,3 +1,6 @@
+const { AsyncLocalStorage } = require("node:async_hooks");
+const stagedConfig = new AsyncLocalStorage();
+
 const { setLanguage } = require("../localization/index.js");
 
 module.exports = class Config extends require("./template.js") {
@@ -23,16 +26,17 @@ module.exports = class Config extends require("./template.js") {
 		return Config;
 	}
 
-	static async load (data) {
+	static entries (data) {
+		return new Map(Object.entries(data).map(([name, value]) => [name, new Config({ name, value })]));
+	}
+
+	static withData (entries, run) {
+		return stagedConfig.run(entries, run);
+	}
+
+	static load (data) {
 		setLanguage(data.language);
-		const loaded = new Set();
-
-		for (const [name, value] of Object.entries(data)) {
-			const object = new Config({ name, value });
-
-			Config.data.set(name, object);
-			loaded.add(name);
-		}
+		Config.data = Config.entries(data);
 	}
 
 	static has (name) {
@@ -42,7 +46,7 @@ module.exports = class Config extends require("./template.js") {
 	}
 
 	static get (name) {
-		const target = Config.data.get(name);
+		const target = (stagedConfig.getStore() ?? Config.data).get(name);
 
 		if (!target) {
 			return undefined;

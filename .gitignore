@@ -197,6 +197,7 @@ AGENTS.md
 /config/
 secrets.json5
 .hoyoutils-secrets*
+.hoyoutils-config-transaction.json
 types.js
 bun.lockb
 

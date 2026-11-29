@@ -12,7 +12,7 @@ Hilichurl updates, and expired redemption login alerts to it.
 3. Connect your Gotify client to that server to receive notifications on your
    phone.
 4. Add a platform entry to `config.json5`, or fill in the Gotify section in the
-   [configuration generator](./config/index.html):
+   [guided setup](./README.md):
 
 ```json5
 platforms: [

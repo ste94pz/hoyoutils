@@ -1,13 +1,6 @@
 const { t } = require("../../localization/index.js");
 
-const RegionalTaskManager = new app.RegionalTaskManager();
-const config = require("../../config.js");
-
-const reminderHour = config.crons?.dailiesReminderHour ?? 21;
-const reminderMinute = config.crons?.dailiesReminderMinute ?? 0;
-const reminderTimeZone = config.crons?.dailiesReminderTimeZone || null;
-
-RegionalTaskManager.registerTask("DailiesReminder", reminderHour, reminderMinute, async (account) => {
+const remind = async (account) => {
 	if (account.dailiesCheck === false) {
 		return;
 	}
@@ -73,14 +66,26 @@ RegionalTaskManager.registerTask("DailiesReminder", reminderHour, reminderMinute
 	for (const telegram of platforms.filter(p => p.name === "telegram")) {
 		await telegram.send(escapedMessage);
 	}
-}, { timeZone: reminderTimeZone });
+};
 
 module.exports = {
 	name: "dailies-reminder",
 	expression: "* * * * *",
 	description: t("Reminds you to complete your dailies."),
-	code: (async function dailiesReminder () {
+	taskSettings (settings) {
+		return [settings.dailiesReminderHour ?? 21, settings.dailiesReminderMinute ?? 0, settings.dailiesReminderTimeZone || null];
+	},
+	createTask (settings) {
+		const [hour, minute, timeZone] = this.taskSettings(settings);
+		if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) {
+			throw new Error("Daily reminder requires an hour from 0 to 23 and a minute from 0 to 59.");
+		}
+		const manager = new app.RegionalTaskManager();
+		manager.registerTask("DailiesReminder", hour, minute, remind, { timeZone });
+		return manager;
+	},
+	runTask (manager) {
 		// eslint-disable-next-line object-curly-spacing
-		await RegionalTaskManager.executeTasks({ blacklist: ["honkai", "tot"] });
-	})
+		return manager.executeTasks({ blacklist: ["honkai", "tot"] });
+	}
 };

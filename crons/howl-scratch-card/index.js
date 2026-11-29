@@ -65,6 +65,7 @@ module.exports = {
 	name: "howl-scratch-card",
 	expression: "*/5 * * * *",
 	description: t("Reminds you if you haven't claimed the ZZZ daily lottery reward."),
+	taskManager: RegionalTaskManager,
 	code: (async function howlScratchCard () {
 		await RegionalTaskManager.executeTasks({ whitelist: "nap" });
 	})

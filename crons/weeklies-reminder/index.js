@@ -162,6 +162,7 @@ module.exports = {
 	name: "weeklies-reminder",
 	expression: "*/5 * * * 0",
 	description: t("Reminds you to complete your weeklies."),
+	taskManager: RegionalTaskManager,
 	code: (async function weekliesReminder () {
 		// eslint-disable-next-line object-curly-spacing
 		await RegionalTaskManager.executeTasks({ blacklist: ["honkai", "tot"] });

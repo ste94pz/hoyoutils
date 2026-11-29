@@ -58,8 +58,8 @@ supports Genshin, HSR, ZZZ and ToT.
 
 If the ToT character cannot be loaded, daily check-in remains available, but the
 account is omitted from redemption selectors. Restore the linked
-character/redemption cookie, then restart the bot and reopen `/redeem` to load
-its identity.
+character/redemption cookie, then wait for the configuration reload and reopen
+`/redeem` to load its identity.
 
 Honkai: Star Rail and Zenless Zone Zero redemption also use their captured
 browser gift endpoints. Their POST requests require the configured cookie's

@@ -1,0 +1,195 @@
+const fs = require("node:fs");
+const { createHash } = require("node:crypto");
+const { dirname, join } = require("node:path");
+const JSON5 = require("json5");
+const { paths, journalName, readSecrets, prepare, publishFile, syncDirectory, lockDirectory, resolveCredentials, serialize } = require("./config-secrets.js");
+
+const windowsFiles = process.platform === "win32" ? require("./windows-config-file.js") : null;
+const fileLimit = 512 * 1024;
+const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+function readText (path) {
+	let fd;
+	try {
+		fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+		const stat = fs.fstatSync(fd);
+		if (!stat.isFile() || stat.nlink !== 1 || stat.size > fileLimit || !fs.lstatSync(path).isFile()) {
+			throw new Error("Expected a regular configuration file of at most 512 KiB.");
+		}
+		return fs.readFileSync(fd, "utf8");
+	}
+	catch (e) {
+		if (e.code === "ENOENT" && fd === undefined) {
+			return null;
+		}
+		throw e;
+	}
+	finally {
+		if (fd !== undefined) {
+			fs.closeSync(fd);
+		}
+	}
+}
+
+function parseObject (text, name) {
+	try {
+		if (typeof text !== "string" || Buffer.byteLength(text) > fileLimit) {
+			throw new Error();
+		}
+		const value = JSON5.parse(text);
+		if (value === null || typeof value !== "object" || Array.isArray(value)) {
+			throw new Error();
+		}
+		return value;
+	}
+	catch {
+		throw new Error(`Enter a valid JSON5 object for ${name} (up to 512 KiB).`);
+	}
+}
+
+function conflict () {
+	const error = new Error("The files changed after you opened them. Copy your edits before reloading.");
+	error.status = 409;
+	return error;
+}
+
+function configFiles (path) {
+	const { configPath, secretsPath } = paths(path);
+	const directory = dirname(configPath);
+	const journalPath = join(directory, journalName);
+	const read = () => {
+		const config = readText(configPath);
+		const secrets = readSecrets(secretsPath, true) ?? null;
+		if (Buffer.byteLength(secrets ?? "") > fileLimit) {
+			throw new Error("The secrets file exceeds 512 KiB.");
+		}
+		return { config, secrets };
+	};
+	const write = (kind, values, previous) => {
+		const target = kind === "secrets" ? secretsPath : configPath;
+		if (values[kind] === null) {
+			fs.rmSync(target, { force: true });
+		}
+		else {
+			publishFile(target, values[kind], previous[kind] === null);
+		}
+	};
+	const clearJournal = () => {
+		syncDirectory(directory);
+		fs.unlinkSync(journalPath);
+		syncDirectory(directory);
+	};
+
+	const targets = [configPath, secretsPath];
+	const pendingWindowsBackup = target => windowsFiles && fs.existsSync(windowsFiles.backupPath(target));
+	const recover = () => {
+		for (const target of targets.filter(pendingWindowsBackup)) {
+			windowsFiles.recover(target);
+		}
+		const marker = readSecrets(journalPath, true);
+		if (marker === undefined) {
+			return;
+		}
+		const { before, after } = JSON.parse(marker);
+		const current = read();
+		for (const kind of ["secrets", "config"]) {
+			if (current[kind] !== before[kind] && hash(current[kind]) !== after[kind]) {
+				throw new Error("Configuration files changed during an interrupted save. Review both files before recovering.");
+			}
+		}
+		// A complete publication can be kept. Roll back any partial publication.
+		if (hash(current.config) !== after.config || hash(current.secrets) !== after.secrets) {
+			for (const kind of ["config", "secrets"]) {
+				if (current[kind] !== before[kind]) {
+					write(kind, before, current);
+				}
+			}
+		}
+		clearJournal();
+	};
+
+	return {
+		recover () {
+			if (!fs.existsSync(journalPath) && !targets.some(pendingWindowsBackup)) {
+				return;
+			}
+			const release = lockDirectory(directory);
+			try {
+				recover();
+			}
+			finally {
+				release();
+			}
+		},
+
+		load () {
+			const release = lockDirectory(directory);
+			try {
+				recover();
+				const values = read();
+				return { ...values, revision: hash(values) };
+			}
+			finally {
+				release();
+			}
+		},
+
+		save ({ revision, config, secrets }, validate) {
+			const release = lockDirectory(directory);
+			try {
+				recover();
+				const before = read();
+				if (revision !== hash(before)) {
+					throw conflict();
+				}
+				const settings = parseObject(config, "configuration");
+				const original = hash(settings);
+				const supplied = secrets === null ? undefined : parseObject(secrets, "secrets");
+				// A draft with inline credentials can only replace a config that had no separated secrets.
+				if (before.secrets !== null && supplied === undefined) {
+					throw new Error("Enter a secrets object. Use {} when no credentials are needed.");
+				}
+				const prepared = prepare(settings, secretsPath, supplied);
+				validate(resolveCredentials({ config: structuredClone(settings), secrets: prepared.secrets }));
+				const next = supplied === undefined
+					? {
+						config: hash(settings) === original ? config : serialize(settings),
+						secrets: prepared.needsMigration ? serialize(prepared.secrets) : null
+					}
+					: { config, secrets };
+				const kinds = ["secrets", "config"].filter(kind => before[kind] !== next[kind]);
+				if (revision !== hash(read())) {
+					throw conflict();
+				}
+				if (kinds.length === 2) {
+					publishFile(journalPath, JSON.stringify({
+						before,
+						after: { config: hash(next.config), secrets: hash(next.secrets) }
+					}), true);
+					syncDirectory(directory);
+				}
+				try {
+					for (const kind of kinds) {
+						write(kind, next, before);
+					}
+				}
+				catch (e) {
+					recover();
+					throw e;
+				}
+				if (kinds.length === 2) {
+					clearJournal();
+				}
+				else if (kinds.length === 1) {
+					syncDirectory(directory);
+				}
+				return { ...next, revision: hash(next) };
+			}
+			finally {
+				release();
+			}
+		}
+	};
+}
+
+module.exports = { configFiles, fileLimit };

@@ -6,7 +6,7 @@ const recoverAuthentication = async (response, retryWithMergedOptions) => {
 	const { url, headers, context, body } = response.request.options;
 	const authenticationRejected = response.statusCode === 401
 		|| (response.statusCode === 200 && [-100, -10001].includes(response.body?.retcode));
-	if (!authenticationRejected || context.skipCookieRecovery || body?.pipe || response.redirectUrls.length > 0
+	if (!authenticationRejected || context.skipCookieRecovery || app.Got?.isStaging?.() || body?.pipe || response.redirectUrls.length > 0
 		|| url.protocol !== "https:" || !/\.(?:hoyolab|hoyoverse)\.com$/.test(url.hostname) || typeof headers.cookie !== "string") {
 		return response;
 	}

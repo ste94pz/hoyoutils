@@ -162,7 +162,7 @@ module.exports = class Platform {
 		}
 	}
 
-	static create (type, config) {
+	static create (type, config, options) {
 		let InstancePlatform;
 		switch (type) {
 			case "webhook":
@@ -187,6 +187,6 @@ module.exports = class Platform {
 				});
 		}
 
-		return new InstancePlatform(config);
+		return new InstancePlatform(config, options);
 	}
 };

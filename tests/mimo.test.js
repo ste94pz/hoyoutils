@@ -156,8 +156,9 @@ test("Mimo cron keeps the server message in the critical notification only", asy
 	const requireCron = createRequire(cronPath);
 	const context = {
 		module: { exports: {} },
-		require: name => name === "../../config.js" ? {} : requireCron(name),
+		require: requireCron,
 		app: {
+			Config: { get: () => undefined },
 			Logger: { warn: (tag, details) => logs.push([tag, { ...details }]) },
 			HoyoLab: {
 				getActiveAccounts: () => [cronAccount],

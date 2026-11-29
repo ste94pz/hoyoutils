@@ -18,6 +18,7 @@ module.exports = class TelegramWebhook {
 	#pending = 0;
 	#seen = new Map();
 	#closed = false;
+	#paused = false;
 
 	constructor (secretToken, { authorize, dispatch }) {
 		if (typeof secretToken !== "string" || secretToken.length < 1 || secretToken.length > 256 || /[^a-zA-Z0-9_-]/.test(secretToken)) {
@@ -39,18 +40,38 @@ module.exports = class TelegramWebhook {
 			this.#server.once("close", resolve);
 			this.#server.listen(port, host, () => {
 				this.#server.removeListener("error", reject);
-				this.#server.on("error", () => app.Logger.error("Telegram", t("Telegram webhook listener failed")));
+				if (this.#server.listenerCount("error") === 0) {
+					this.#server.on("error", () => app.Logger.error("Telegram", t("Telegram webhook listener failed")));
+				}
 				resolve(this.#server.address());
 			});
 		});
 		return this.#start;
 	}
 
+	pause () {
+		this.#paused = true;
+		return this.#tail;
+	}
+
+	resume () {
+		this.#paused = false;
+	}
+
+	disconnect () {
+		return new Promise(resolve => {
+			this.#server.close(() => {
+				this.#start = undefined;
+				resolve();
+			});
+			this.#server.closeAllConnections();
+		});
+	}
+
 	destroy () {
 		this.#closed = true;
-		this.#server.close();
-		this.#server.closeAllConnections();
 		this.#seen.clear();
+		return this.disconnect();
 	}
 
 	#receive (request, response) {
@@ -105,7 +126,8 @@ module.exports = class TelegramWebhook {
 			if (!Number.isSafeInteger(update?.update_id) || update.update_id <= 0) {
 				return reject(400);
 			}
-			response.writeHead(this.#authorize(update) ? this.#enqueue(update) : 204).end();
+			const authorized = this.#paused ? undefined : this.#authorize(update);
+			response.writeHead(authorized === undefined ? 503 : (authorized ? this.#enqueue(update) : 204)).end();
 		});
 	}
 

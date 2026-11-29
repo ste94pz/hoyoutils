@@ -17,8 +17,6 @@ const ShopStatus = require("./shop-status/index.js");
 const Stamina = require("./stamina/index.js");
 const WeekliesReminder = require("./weeklies-reminder/index.js");
 
-const config = require("../config.js");
-
 const definitions = [
 	CheckIn,
 	CodeRedeem,
@@ -41,6 +39,15 @@ const FixedScheduleCrons = [
 ];
 
 const scheduleCron = (name, expression, code, timeZone) => {
+	const pending = new Set();
+	const run = () => {
+		const result = code();
+		if (result?.then) {
+			pending.add(result);
+			return Promise.resolve(result).finally(() => pending.delete(result));
+		}
+		return result;
+	};
 	let deferred = false;
 	const job = new CronJob(expression, () => {
 		if (deferred) {
@@ -48,32 +55,36 @@ const scheduleCron = (name, expression, code, timeZone) => {
 		}
 		const recovery = internet.waitForRecovery();
 		if (!recovery) {
-			return code();
+			return run();
 		}
 		deferred = true;
-		return recovery.then(() => job.running && code()).catch(() => {
+		return recovery.then(() => job.running && run()).catch(() => {
 			app.Logger.error("Scheduler", t `${name}: deferred job failed`);
 		}).finally(() => {
 			deferred = false;
 		});
 	}, null, false, timeZone);
-	job.start();
+	job.drain = () => Promise.allSettled(pending);
+	job.runNow = run;
 	return job;
 };
 
-const initCrons = (activeGames = []) => {
-	const { blacklist = [], whitelist = []} = config.crons;
+const initCrons = (activeGames, settings) => {
+	const { blacklist = [], whitelist = []} = settings;
+	if (!Array.isArray(blacklist) || !Array.isArray(whitelist)) {
+		throw new Error("Expected cron filters to be arrays");
+	}
 	if (blacklist.length > 0 && whitelist.length > 0) {
 		throw new Error(t `Cannot have both a blacklist and a whitelist for crons`);
 	}
 
-	if (config.crons.randomization !== undefined) {
+	if (settings.randomization !== undefined) {
 		throw new Error("Move crons.randomization entries directly to crons.<name> and remove enabled; select mode: cron to use a fixed schedule");
 	}
 	const selected = definitions.filter(definition => !blacklist.includes(definition.name)
 		&& (whitelist.length === 0 || whitelist.includes(definition.name))).map(definition => {
 		const name = app.Utils.convertCase(definition.name, "kebab", "camel");
-		const value = config.crons[name];
+		const value = settings[name];
 		if (FixedScheduleCrons.includes(definition.name)) {
 			if (value && typeof value === "object") {
 				throw new Error(`crons.${name}: this job uses a built-in fixed schedule and does not support schedule objects`);
@@ -85,7 +96,7 @@ const initCrons = (activeGames = []) => {
 		const options = !value || typeof value === "string"
 			? { mode: "cron", expression: value || definition.expression }
 			: value;
-		validate(name, options, config.crons);
+		validate(name, options, settings);
 		return { definition, name, options };
 	});
 
@@ -93,28 +104,40 @@ const initCrons = (activeGames = []) => {
 	const configuredGames = [...new Set(activeGames)];
 	for (const { definition, name, options } of selected) {
 		if (!options) {
-			const job = scheduleCron(name, definition.expression, () => definition.code(), definition.timeZone);
-			crons.push({ name, job });
+			const taskManager = definition.createTask?.(settings) ?? definition.taskManager;
+			const code = definition.runTask ? () => definition.runTask(taskManager) : definition.code;
+			const job = scheduleCron(name, definition.expression, code, definition.timeZone);
+			crons.push({
+				name,
+				job,
+				taskManager,
+				resumeTask: taskManager && job.runNow,
+				signature: [definition.name, definition.expression, definition.timeZone, definition.taskSettings?.(settings)]
+			});
 			continue;
 		}
 
+		const games = options.mode !== "cron"
+			? definition.gamePlatforms?.(configuredGames) ?? [undefined]
+			: [];
+		const restocks = (definition.additionalSchedules || [])
+			.filter(schedule => settings.mimoRestock !== false && configuredGames.includes(schedule.gameName));
 		const cron = {
 			name: definition.name,
 			description: definition.description,
-			code: definition.code
+			code: definition.code,
+			signature: [definition.name, definition.timeZone, options, games, restocks]
 		};
 
-		const additionalJobs = (definition.additionalSchedules || [])
-			.filter(schedule => configuredGames.includes(schedule.gameName))
-			.map(schedule => new RandomizedScheduler({
-				name: schedule.name,
-				gameName: schedule.gameName,
-				options: schedule.options,
-				utcWeekday: schedule.utcWeekday,
-				code: () => cron.code({ ...cron, gameName: schedule.gameName, restock: true }),
-				cache: app.Cache,
-				logger: app.Logger
-			}));
+		const additionalJobs = restocks.map(schedule => new RandomizedScheduler({
+			name: schedule.name,
+			gameName: schedule.gameName,
+			options: schedule.options,
+			utcWeekday: schedule.utcWeekday,
+			code: () => cron.code({ ...cron, gameName: schedule.gameName, restock: true }),
+			cache: app.Cache,
+			logger: app.Logger
+		}));
 
 		if (options.mode === "cron") {
 			const job = scheduleCron(name, options.expression, () => cron.code(cron), definition.timeZone);
@@ -122,7 +145,6 @@ const initCrons = (activeGames = []) => {
 			continue;
 		}
 
-		const games = definition.gamePlatforms ? definition.gamePlatforms(configuredGames) : [undefined];
 		const jobs = games.map(gameName => new RandomizedScheduler({
 			name,
 			gameName,
@@ -134,7 +156,6 @@ const initCrons = (activeGames = []) => {
 		crons.push({ ...cron, jobs, additionalJobs });
 	}
 
-	app.Logger.info("Cron", t `Initialized ${crons.length} cron jobs`);
 	return crons;
 };
 

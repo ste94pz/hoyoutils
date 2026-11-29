@@ -1,10 +1,13 @@
 const { t } = require("../localization/index.js");
 
 module.exports = class RegionalTaskManager {
-	constructor ({ now = Date.now, random = Math.random, setTimer = setTimeout } = {}) {
+	constructor ({ now = Date.now, random = Math.random, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
 		this.tasks = new Map();
 		this.pending = new Map();
-		Object.assign(this, { now, random, setTimer });
+		this.running = new Set();
+		this.paused = false;
+		this.generation = 0;
+		Object.assign(this, { now, random, setTimer, clearTimer });
 	}
 
 	registerTask (name, hour, minute, callback, options = {}) {
@@ -53,7 +56,25 @@ module.exports = class RegionalTaskManager {
 		}
 	}
 
+	pause () {
+		this.paused = true;
+		this.generation++;
+		for (const { timer } of this.pending.values()) {
+			this.clearTimer(timer);
+		}
+		this.pending.clear();
+	}
+
+	resume () {
+		this.paused = false;
+	}
+
+	drain () {
+		return Promise.allSettled(this.running);
+	}
+
 	async executeTasks (options = {}) {
+		const generation = this.generation;
 		for (const account of app.HoyoLab.getActiveAccounts(options)) {
 			for (const [taskName, task] of this.tasks) {
 				const clock = this.clock(account, task);
@@ -61,11 +82,12 @@ module.exports = class RegionalTaskManager {
 					continue;
 				}
 				const key = `scheduler:regional:${JSON.stringify([taskName, account.platform, account.region, account.uid ?? account.ltuid])}`;
-				if (this.pending.has(key)) {
+				if (this.paused || generation !== this.generation || this.pending.has(key)) {
 					continue;
 				}
 				// Reserve before any asynchronous cache access to prevent overlapping polls.
-				this.pending.set(key, true);
+				const reservation = {};
+				this.pending.set(key, reservation);
 				try {
 					const previous = await app.Cache.get(key);
 					const lastExecution = account[`last${taskName}Execution`];
@@ -84,12 +106,28 @@ module.exports = class RegionalTaskManager {
 							nextRunAt: clock.timestamp + Math.floor(this.random() * (clock.endAt - clock.timestamp)) };
 					await this.save(key, state);
 					app.Logger.debug("RegionalTaskManager", `${taskName}: next execution ${new Date(state.nextRunAt).toISOString()}`);
-					this.setTimer(() => this.run({ key, state, account, taskName, task, options })
-						.catch(() => app.Logger.error("RegionalTaskManager", "Reminder failed; waiting for the next window"))
-						.finally(() => this.pending.delete(key)), Math.max(1, state.nextRunAt - this.now()));
+					if (generation !== this.generation) {
+						continue;
+					}
+					reservation.timer = this.setTimer(() => {
+						if (this.paused || generation !== this.generation) {
+							return;
+						}
+						const execution = this.run({ key, state, account, taskName, task, options })
+							.catch(() => app.Logger.error("RegionalTaskManager", "Reminder failed; waiting for the next window"));
+						this.running.add(execution);
+						return execution.finally(() => {
+							this.running.delete(execution);
+							if (generation === this.generation) {
+								this.pending.delete(key);
+							}
+						});
+					}, Math.max(1, state.nextRunAt - this.now()));
 				}
 				catch (e) {
-					this.pending.delete(key);
+					if (generation === this.generation) {
+						this.pending.delete(key);
+					}
 					throw e;
 				}
 			}

@@ -13,7 +13,7 @@ const HoyoLab = require("./hoyolab-modules/template.js");
 const Platform = require("./platforms/template.js");
 
 const Date = require("./object/date.js");
-const Error = require("./object/error.js");
+const AppError = require("./object/error.js");
 const RegionalTaskManager = require("./object/regional-task-manager.js");
 const acquireCacheWriterLock = require("./object/cache-writer-lock.js");
 
@@ -39,7 +39,7 @@ const config = require("./config.js");
 
 	globalThis.app = {
 		Date,
-		Error,
+		Error: AppError,
 		RegionalTaskManager,
 
 		Config,
@@ -66,68 +66,32 @@ const config = require("./config.js");
 		process.exit(0);
 	}
 
-	const accounts = new Set();
-	for (const definition of accountsConfig) {
-		if (!definition.active) {
-			app.Logger.warn("Client", t `Skipping ${definition.type} account (inactive)`);
-			continue;
-		}
+	Object.assign(app, { Platform, HoyoLab });
 
-		accounts.add(HoyoLab.create(definition.type, definition));
+	const { applyRuntime } = require("./object/runtime-config.js");
+	let runtime = await applyRuntime(config);
+
+	const watchConfig = require("./object/config-watch.js");
+	try {
+		watchConfig(process.env.CONFIG_PATH || "./config.json5", config, async candidate => {
+			runtime = await applyRuntime(candidate, runtime);
+			app.Logger.info("Configuration", "Configuration reloaded.");
+		}, message => app.Logger.error("Configuration", message));
 	}
-
-	const { initCrons } = require("./crons/index.js");
-	const crons = initCrons(HoyoLab.getActivePlatform());
-
-	const definitions = require("./gots/index.js");
-	await app.Got.importData(definitions);
-
-	globalThis.app = {
-		...app,
-		Platform,
-		HoyoLab
-	};
-	const hoyoPromises = [];
-	for (const account of accounts) {
-		hoyoPromises.push(account.login());
-	}
-
-	await Promise.all(hoyoPromises);
-
-	const platforms = new Set();
-	for (const definition of platformsConfig) {
-		if (!definition.active) {
-			app.Logger.warn("Client", t `Skipping ${definition.type} platform (inactive)`);
-			continue;
-		}
-
-		platforms.add(Platform.create(definition.type, definition));
-	}
-
-	const promises = [];
-	for (const platform of platforms) {
-		promises.push(platform.connect());
-	}
-
-	await Promise.all(promises);
-
-	// Randomized schedules can be immediately due after a restart; wait for clients.
-	for (const cron of crons) {
-		for (const job of [...(cron.jobs ?? []), ...(cron.additionalJobs ?? [])]) {
-			await job.start();
-		}
+	catch {
+		app.Logger.error("Configuration", "Could not watch the configuration directory.");
 	}
 
 	// Send test notifications to confirm platform functionality
 	if (config.testNotification?.enabled !== false) {
-		await TestNotification.sendTestNotifications(platforms);
+		await TestNotification.sendTestNotifications(new Set(Platform.list));
 	}
 
 	const end = process.hrtime.bigint();
 	app.Logger.info("Client", t `Initialize completed (${Number(end - start) / 1e6}ms)`);
 
 	process.on("unhandledRejection", (reason) => {
-		if (!(reason instanceof Error)) {
+		if (!(reason instanceof AppError)) {
 			return;
 		}
 
@@ -136,4 +100,7 @@ const config = require("./config.js");
 			args: { reason }
 		});
 	});
-})();
+})().catch(() => {
+	console.error("HoYoUtils could not initialize. Check the configuration, credentials and connectivity.");
+	process.exit(1);
+});
