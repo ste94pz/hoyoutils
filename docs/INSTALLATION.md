@@ -17,31 +17,23 @@
 2. Run `npm ci` to install the dependencies.
 3. You can configure your config using one of the following methods:
 
-    1. **Using the Setup Script:**
-      - For Windows, run the following npm script from the project root:
+    1. **Using the setup script.** Run this command from the project root.
 
-        ```bash
-        npm run setup:windows
-        ```
+       ```bash
+       npm run setup
+       ```
 
-      - For Linux, use this command:
+       Open the printed `file://` link from a graphical session that has access
+       to the checkout. If your terminal cannot open the link, copy it into
+       your browser's address bar.
 
-        ```bash
-        npm run setup:linux
-        ```
+    2. **Manual configuration.** Copy `default.config.json5` to `config.json5`.
 
-      - These commands will automatically open your default web browser to help
-        you configure your settings through a web-based interface.
+       ```bash
+       cp default.config.json5 config.json5
+       ```
 
-    1. **Manual Configuration:**
-      - Copy the `default.config.json5` file to create a `config.json5` file:
-
-        ```bash
-        cp default.config.json5 config.json5
-        ```
-
-      - Open `config.json5` and update it with your application's configuration
-        settings.
+       Open `config.json5` and update your settings.
 
 4. Follow the instructions in the `default.config.json5` or `config.json5` file.
 5. Run the application:

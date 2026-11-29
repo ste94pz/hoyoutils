@@ -12,10 +12,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test:redemption": "node --test tests/redemption-request.test.js",
-    "presetup:windows": "npm run localization:index",
-    "presetup:linux": "npm run localization:index",
-    "setup:windows": "start setup/config/index.html",
-    "setup:linux": "xdg-open setup/config/index.html"
+    "presetup": "npm run localization:index",
+    "setup": "node scripts/print-setup-link.js"
   },
   "engines": {
     "node": ">=20.0"

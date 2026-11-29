@@ -45,8 +45,7 @@ Do not edit `index.js`, the setup generator, or application modules. Node.js
 loads the catalog by filename. Run `npm run localization:index` after adding,
 removing, or renaming a catalog to refresh `setup/config/catalogs.js`; include
 that generated file with your change. The index is also refreshed automatically
-by `npm test` and
-`npm run setup:linux` / `npm run setup:windows`. Directly opening the HTML page
+by `npm test` and `npm run setup`. Directly opening the HTML page
 uses the checked-in index. The setup generator loads only listed files when its
 language field changes. Google Apps Script cannot load repository files
 dynamically, so copy the shared formatter and the desired catalog into the Apps

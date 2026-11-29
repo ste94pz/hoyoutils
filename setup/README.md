@@ -1,7 +1,7 @@
 # HoYoUtils setup
 
-- [Local configuration generator](config/index.html): open in a browser or use
-  `npm run setup:windows` / `npm run setup:linux` after `npm ci`.
+- [Local configuration generator](config/index.html): open in a browser or run
+  `npm run setup` after `npm ci` to get the local file link.
 - [Telegram](TELEGRAM.md)
 - [Discord webhook](DISCORD_WEBHOOK.md)
 - [Gotify](GOTIFY.md)

@@ -65,7 +65,7 @@ cp default.config.json5 config.json5
 ```
 
 Edit `config.json5` using [the defaults](default.config.json5), or use
-`npm run setup:windows` / `npm run setup:linux` to open the local generator.
+`npm run setup` to get the link to the local generator.
 Configure cookies, games and notification platforms, then run `npm start`.
 For a direct Linux installation, provide `flock` on `PATH` (for example from
 util-linux).
