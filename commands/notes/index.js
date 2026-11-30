@@ -1,3 +1,4 @@
+const { progress, countdown } = require("../../hoyolab-modules/notes-display.js");
 const { t } = require("../../localization/index.js");
 const readWeeklyProgress = require("../../hoyolab-modules/weekly-progress.js");
 
@@ -43,12 +44,8 @@ function formatWeeklies (type, data) {
 const getNotesEmbedData = async (accounts, game, platformId) => {
 	const embedData = [];
 	for (const account of accounts) {
-		if (!account.stamina.check && !account.expedition?.check) {
-			continue;
-		}
-
 		const platform = app.HoyoLab.get(game);
-		const notes = await platform.notes(account);
+		const notes = await platform.notes(account, { fresh: true });
 		if (notes.success === false) {
 			continue;
 		}
@@ -61,7 +58,6 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 			const region = app.HoyoLab.getRegion(account.region);
 			const { realm } = data;
 
-			const currentStamina = Math.round(stamina.currentStamina);
 			const embed = {
 				color: data.assets.color,
 				author: {
@@ -71,7 +67,7 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 				fields: [
 					{
 						name: t `Current Stamina:`,
-						value: `${currentStamina}/${stamina.maxStamina}${t `\nFull in:\n${app.Utils.formatTime(stamina.recoveryTime)}`}`,
+						value: `${progress(stamina.currentStamina, stamina.maxStamina, Math.round)}${t `\nFull in:\n${countdown(stamina.recoveryTime)}`}`,
 						inline: true
 					}
 				],
@@ -91,7 +87,7 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 				embed.fields.push(
 					{
 						name: t("Dailies"),
-						value: `${task}/${maxTask}`,
+						value: `${progress(task, maxTask)}`,
 						inline: true
 					},
 					{
@@ -106,12 +102,12 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 					},
 					{
 						name: t("Realm Currency"),
-						value: `${realm.currentCoin}/${realm.maxCoin}${t `\nCapped in: ${app.Utils.formatTime(realm.recoveryTime)}`}`,
+						value: `${progress(realm.currentCoin, realm.maxCoin)}${t `\nCapped in: ${countdown(realm.recoveryTime)}`}`,
 						inline: true
 					},
 					{
 						name: t("Expedition Status"),
-						value: expedition.list.map((i, idx) => t `**Account ${idx + 1}** - ${app.Utils.formatTime(i.remaining_time)}`).join("\n"),
+						value: (expedition?.list ?? []).map((i, idx) => t `**Account ${idx + 1}** - ${countdown(i.remaining_time)}`).join("\n") || t("Not available"),
 						inline: true
 					}
 				);
@@ -120,7 +116,7 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 				embed.fields.push(
 					{
 						name: t("Dailies"),
-						value: `${dailies.task}/${dailies.maxTask}`,
+						value: `${progress(dailies.task, dailies.maxTask)}`,
 						inline: true
 					},
 					{
@@ -130,7 +126,7 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 					},
 					{
 						name: t("Expedition Status"),
-						value: expedition.list.map((i, idx) => t `**Account ${idx + 1}** - ${app.Utils.formatTime(i.remaining_time)}`).join("\n"),
+						value: (expedition?.list ?? []).map((i, idx) => t `**Account ${idx + 1}** - ${countdown(i.remaining_time)}`).join("\n") || t("Not available"),
 						inline: true
 					}
 				);
@@ -139,7 +135,7 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 				embed.fields.push(
 					{
 						name: t("Dailies"),
-						value: `${dailies.task}/${dailies.maxTask}`,
+						value: `${progress(dailies.task, dailies.maxTask)}`,
 						inline: true
 					},
 					{
@@ -154,7 +150,7 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 					},
 					{
 						name: t("Scratch Card"),
-						value: t(data.cardSign),
+						value: t(data.cardSign ?? "Not available"),
 						inline: true
 					}
 				);
@@ -169,14 +165,13 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 			if (platform.gameId === 2) {
 				const { task, maxTask, storedAttendance, storedAttendanceRefresh } = dailies;
 
-				const currentStamina = Math.floor(stamina.currentStamina);
 				message = [
 					`${account.nickname} - ${account.uid}`,
-					t `Current Stamina: ${currentStamina}/${stamina.maxStamina}`
-					+ t `\nFull in: ${app.Utils.formatTime(stamina.recoveryTime)}`,
+					t `Current Stamina: ${progress(stamina.currentStamina, stamina.maxStamina, Math.floor)}`
+					+ t `\nFull in: ${countdown(stamina.recoveryTime)}`,
 					t("Expedition Status"),
-					expedition.list.map((i, idx) => t `Account ${idx + 1} - ${app.Utils.formatTime(i.remaining_time)}`).join("\n"),
-					t `Dailies: ${task}/${maxTask}`,
+					(expedition?.list ?? []).map((i, idx) => t `Account ${idx + 1} - ${countdown(i.remaining_time)}`).join("\n"),
+					t `Dailies: ${progress(task, maxTask)}`,
 					t `Stored Attendance: ${storedAttendance}`,
 					t `Refresh in: ${formatAttendanceRefresh(storedAttendanceRefresh)}`,
 					t `Weekly Boss Chance Remaining: ${weeklyStatus}`
@@ -185,11 +180,11 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 			else if (platform.gameId === 6) {
 				message = [
 					`${account.nickname} - ${account.uid}`,
-					t `Current Stamina: ${stamina.currentStamina}/${stamina.maxStamina}`
-					+ t `\nFull in: ${app.Utils.formatTime(stamina.recoveryTime)}`,
+					t `Current Stamina: ${progress(stamina.currentStamina, stamina.maxStamina)}`
+					+ t `\nFull in: ${countdown(stamina.recoveryTime)}`,
 					t("Expedition Status"),
-					expedition.list.map((i, idx) => t `Account ${idx + 1} - ${app.Utils.formatTime(i.remaining_time)}`).join("\n"),
-					t `Dailies: ${dailies.task}/${dailies.maxTask}`,
+					(expedition?.list ?? []).map((i, idx) => t `Account ${idx + 1} - ${countdown(i.remaining_time)}`).join("\n"),
+					t `Dailies: ${progress(dailies.task, dailies.maxTask)}`,
 					t("Weekly Status:"),
 					weeklyStatus
 				].join("\n");
@@ -197,12 +192,12 @@ const getNotesEmbedData = async (accounts, game, platformId) => {
 			else if (platform.gameId === 8) {
 				message = [
 					`${account.nickname} - ${account.uid}`,
-					t `Current Stamina: ${stamina.currentStamina}/${stamina.maxStamina}`
-					+ t `\nFull in: ${app.Utils.formatTime(stamina.recoveryTime)}`,
-					t `Dailies: ${dailies.task}/${dailies.maxTask}`,
+					t `Current Stamina: ${progress(stamina.currentStamina, stamina.maxStamina)}`
+					+ t `\nFull in: ${countdown(stamina.recoveryTime)}`,
+					t `Dailies: ${progress(dailies.task, dailies.maxTask)}`,
 					weeklyStatus,
 					t `Shop Status: ${t(data.shop?.state ?? "Not available")}`,
-					t `Howl Scratch Card: ${t(data.cardSign)}`
+					t `Howl Scratch Card: ${t(data.cardSign ?? "Not available")}`
 				].join("\n");
 			}
 
@@ -276,25 +271,14 @@ module.exports = {
 				: { success: false, reply: message };
 		}
 
-		if (accounts.length === 1) {
-			const [account] = accounts;
-			const { stamina, expedition } = account;
-
-			if (!stamina.check && !expedition?.check) {
-				const message = t("This account has no notes to check.");
-				return interaction
-					? interaction.reply({ content: message, ephemeral: true })
-					: { success: false, reply: message };
-			}
-		}
-
+		await interaction?.deferReply({ ephemeral: true });
 		const embedData = await getNotesEmbedData(accounts, game, context.platform.id);
 
 		if (interaction) {
 			if (embedData.length === 0) {
-				return interaction.reply({ content: "No notes data found for these accounts.", ephemeral: true });
+				return interaction.editReply({ content: "No notes data found for these accounts." });
 			}
-			await interaction.reply({ embeds: embedData, ephemeral: true });
+			await interaction.editReply({ embeds: embedData });
 		}
 	})
 };

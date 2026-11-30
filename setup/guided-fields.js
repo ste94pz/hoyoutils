@@ -78,7 +78,7 @@
 		redeemCode: "Redeem codes",
 		realm: "Serenitea Pot",
 		check: "Check",
-		persistent: "Repeat notifications",
+		notesAlerts: "Realtime Notes Alerts",
 		threshold: "Threshold",
 		redeem: "Redeem",
 		bindCharacter: "Allow character binding",
@@ -97,6 +97,7 @@
 		language: "Locale for HoYoUtils and HoYoLAB, such as en-us or it-it. Save to update the editor language.",
 		allowedPlatforms: "Null sends to all platforms. An empty list sends to none. Otherwise add platform IDs.",
 		dailiesReminderTimeZone: "Enter an IANA time zone, such as Europe/Rome. Null uses the game server time.",
+		notesAlerts: "Use a number, a percentage such as 90%, a duration of at least 5m, or full/all.",
 		character: "Enter both the UID and server region of the character to use.",
 		id: "Platform IDs link credentials and account routing to this platform.",
 		shopPolicy: "Items are evaluated in order. Use the arrow buttons to change priority.",
@@ -241,6 +242,16 @@
 					fields.allowedPlatforms = null;
 					if (config.accounts[path[1]]?.type === "zenless") {
 						fields.weekliesCheck = false;
+					}
+				}
+				if (/^accounts\.\*\.data\.\*\.notesAlerts$/u.test(key)) {
+					fields.stamina = [];
+					const type = config.accounts[path[1]]?.type;
+					if (type === "genshin" || type === "starrail") {
+						fields.expedition = [];
+					}
+					if (type === "genshin") {
+						fields.realmCurrency = [];
 					}
 				}
 				if (key === "platforms.*" && value.type === "telegram") {

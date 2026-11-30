@@ -242,37 +242,91 @@ test("check-in keeps API locale, headers and sign body independent from software
 	}
 });
 
-test("stamina reminders translate both platforms without translating account values", async () => {
+test("smart Notes alerts preserve the Italian Telegram and embed formats", async () => {
 	const Utils = require("../singleton/utils.js");
-	const account = { uid: "123", nickname: "Stamina", region: "os_euro", platform: "genshin", stamina: { check: true, fired: false, persistent: false, threshold: 100 } };
+	const { destinationsFor, sendNotesAlert } = require("../hoyolab-modules/send-notes-alert.js");
+	const account = { uid: "123", nickname: "Travel_er", region: "os_euro", discord: "456" };
+	const assets = { color: 0, game: "Genshin Impact", author: "Genshin", logo: "logo" };
 	const sent = [];
 	globalThis.app = {
 		Utils: new Utils(),
-		HoyoLab: {
-			getActiveAccounts: () => [account],
-			getActivePlatform: () => ["genshin"],
-			getRegion: () => "EU",
-			get: () => ({
-				update () {},
-				notes: async () => ({ success: true, data: { stamina: { currentStamina: 120, maxStamina: 200, recoveryTime: 3600 }, assets: { color: 0, game: "Genshin Impact" } } })
-			})
-		},
+		HoyoLab: { getRegion: () => "EU" },
 		Platform: {
 			getForAccount: () => [
-				{ name: "webhook", createUserMention: () => "", send: async message => sent.push(message) },
+				{ name: "webhook", createUserMention: id => `<@${id}>`, send: async (...args) => sent.push(args) },
 				{ name: "telegram", send: async message => sent.push(message) }
 			],
 			getEmbedPlatforms: platforms => platforms.filter(platform => platform.name !== "telegram")
 		}
 	};
 	setLanguage("it-it");
-	await require("../crons/stamina/index.js").code();
-	assert.equal(sent[0].title, "Promemoria energia");
-	assert.equal(sent[0].fields[1].name, "Nome utente");
-	assert.equal(sent[0].fields[1].value, "Stamina");
-	assert.match(sent[1], /Promemoria energia/);
-	assert.match(sent[1], /123 Stamina/);
-	assert.equal(account.stamina.fired, true);
+	const send = async alert => {
+		sent.length = 0;
+		for (const destination of destinationsFor(account)) {
+			assert.equal(await sendNotesAlert(account, assets, alert, destination), true);
+		}
+		const [[{ timestamp, ...embed }, options], telegram] = sent;
+		assert.ok(timestamp instanceof Date);
+		assert.deepEqual(options, { content: "<@456>", author: "Genshin", icon: "logo", notificationType: alert.type });
+		return { embed, telegram };
+	};
+	const field = (name, value) => ({ name, value, inline: true });
+	const identity = [field("UID", "123"), field("Nome utente", "Travel_er"), field("Regione", "EU")];
+	const expectedEmbed = (title, description, fields) => ({
+		color: 0,
+		title,
+		description,
+		author: { name: "Genshin", icon_url: "logo" },
+		fields,
+		footer: { text: title, icon_url: "logo" }
+	});
+
+	const stamina = await send({ type: "stamina", value: 120, max: 200, remaining: 3600 });
+	assert.deepEqual(stamina.embed, expectedEmbed("Promemoria energia", "La tua energia ha raggiunto la soglia impostata!", [
+		...identity, field("Energia", "120/200"), field("Tempo di recupero", "1 ora, 0 sec")
+	]));
+	assert.equal(stamina.telegram, String.raw `📢 Promemoria energia, La tua energia ha raggiunto la soglia impostata\!
+🎮 **Gioco**: Genshin Impact
+🆔 **UID**: 123 Travel\_er
+🌍 **Regione**: EU
+🔋 **Energia**: 120/200
+🕒 **Tempo di recupero**: 1 ora, 0 sec`);
+
+	const fullStamina = await send({ type: "stamina", value: 200, max: 200, remaining: 0 });
+	assert.equal(fullStamina.embed.fields.at(-1).value, "0 sec");
+	assert.ok(fullStamina.telegram.endsWith("🕒 **Tempo di recupero**: 0 sec"));
+
+	const expedition = await send({ type: "expedition", value: 5, max: 5, remaining: 0 });
+	assert.deepEqual(expedition.embed, expectedEmbed("Promemoria spedizioni", "Tutte le spedizioni sono completate!", identity));
+	assert.equal(expedition.telegram, String.raw `📢 Promemoria spedizioni, tutte le spedizioni sono completate\!
+🎮 **Gioco**: Genshin Impact
+🆔 **UID**: 123 Travel\_er`);
+
+	const partialExpedition = await send({ type: "expedition", value: 2, max: 5, remaining: 600 });
+	assert.deepEqual(partialExpedition.embed, expectedEmbed("Promemoria spedizioni", "2/5 spedizioni completate.", identity));
+	assert.equal(partialExpedition.telegram, String.raw `📢 Promemoria spedizioni, 2/5 spedizioni completate\.
+🎮 **Gioco**: Genshin Impact
+🆔 **UID**: 123 Travel\_er`);
+
+	const realm = await send({ type: "realmCurrency", value: 2400, max: 2400, remaining: 0 });
+	assert.deepEqual(realm.embed, {
+		...expectedEmbed("Valuta del regno", "La tua valuta del regno è al massimo!", [field("Valuta del regno attuale", "2400/2400")]),
+		author: { name: "Server EU - Travel_er", icon_url: "logo" },
+		thumbnail: { url: "logo" }
+	});
+	assert.equal(realm.telegram, String.raw `💰 Valuta del regno
+UID: 123 Travel\_er
+La tua valuta del regno è al massimo\!`);
+
+	const partialRealm = await send({ type: "realmCurrency", value: 2300, max: 2400, remaining: 600 });
+	assert.deepEqual(partialRealm.embed, {
+		...realm.embed,
+		description: "La valuta del regno ha raggiunto la soglia impostata!",
+		fields: [field("Valuta del regno attuale", "2300/2400")]
+	});
+	assert.equal(partialRealm.telegram, String.raw `💰 Valuta del regno
+UID: 123 Travel\_er
+La valuta del regno ha raggiunto la soglia impostata\!`);
 });
 
 test("Apps Script remains usable as a single English file", () => {

@@ -4,16 +4,19 @@ module.exports = function projectNotesSnapshot (snapshot, { now, rate, staminaTh
 	const projected = { ...snapshot, lastUpdate: now };
 
 	if (snapshot.stamina) {
-		const { maxStamina } = snapshot.stamina;
-		const cachedStamina = Number(snapshot.stamina.currentStamina) || 0;
+		const { currentStamina: observed, maxStamina, recoveryTime: observedRecovery } = snapshot.stamina;
+		const cachedStamina = Number(observed ?? NaN);
+		if (!Number.isFinite(cachedStamina) || !Number.isFinite(Number(maxStamina ?? NaN))) {
+			return null;
+		}
 		const cappedStamina = Math.min(maxStamina, cachedStamina + elapsedSeconds / rate);
 		const currentStamina = Math.round(cappedStamina * 100) / 100;
 		if (currentStamina >= maxStamina || currentStamina > staminaThreshold) {
 			return null;
 		}
 
-		const cachedRecoveryTime = Number(snapshot.stamina.recoveryTime) || 0;
-		const recoveryTime = Math.max(0, cachedRecoveryTime - elapsedSeconds);
+		const cachedRecovery = Number(observedRecovery ?? NaN);
+		const recoveryTime = Number.isFinite(cachedRecovery) ? Math.max(0, cachedRecovery - elapsedSeconds) : null;
 		projected.stamina = { ...snapshot.stamina, currentStamina, recoveryTime };
 	}
 

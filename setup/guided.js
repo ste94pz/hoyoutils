@@ -1,5 +1,5 @@
 /* eslint-env browser */
-/* global configSession, guidedFields, localizePage, setLocalizedText, HoyoLabI18n */
+/* global configSession, notesImpactView, guidedFields, localizePage, setLocalizedText, HoyoLabI18n */
 
 (function () {
 	const { t } = HoyoLabI18n;
@@ -9,7 +9,7 @@
 	const reload = document.getElementById("reload");
 	const status = document.getElementById("status");
 	const navigation = [...settings.querySelectorAll("[data-panel]")];
-	const panels = Object.fromEntries(navigation.map(({ dataset }) => [
+	const panels = Object.fromEntries(navigation.filter(({ dataset }) => dataset.panel !== "impact").map(({ dataset }) => [
 		dataset.panel, document.getElementById(`${dataset.panel}-fields`)
 	]));
 
@@ -18,6 +18,7 @@
 	let config;
 	let secrets;
 	let baseline;
+	const updateImpact = notesImpactView(document.getElementById("impact-results"));
 
 	function report (message, error = false) {
 		setLocalizedText(status, message);
@@ -29,6 +30,9 @@
 			const selected = item.dataset.panel === id;
 			document.getElementById(item.dataset.panel).hidden = !selected;
 			item.setAttribute("aria-pressed", String(selected));
+		}
+		if (id === "impact") {
+			void updateImpact(config, secrets);
 		}
 	}
 
@@ -58,19 +62,27 @@
 	async function populate (loaded) {
 		snapshot = loaded;
 		try {
+			if (loaded.invalid) {
+				await localizePage(navigator.language);
+				throw new Error();
+			}
 			config = parse(loaded.config, fields.initial);
 			await localizePage(loaded.config === null ? navigator.language : config.language);
 			secrets = parse(loaded.secrets, { cookies: {}, platforms: {} });
 		}
 		catch {
 			baseline = undefined;
+			void updateImpact();
 			for (const target of Object.values(panels)) {
 				target.replaceChildren();
 			}
-			throw new Error("A file is not a valid JSON5 object. Open the JSON5 editor to repair it, then reload.");
+			throw new Error("The configuration is invalid. Open the JSON5 editor to repair it, then reload.");
 		}
 		baseline = { config: stringify(config), secrets: stringify(secrets) };
 		render();
+		if (!document.getElementById("impact").hidden) {
+			void updateImpact(config, secrets);
+		}
 	}
 
 	function draft () {

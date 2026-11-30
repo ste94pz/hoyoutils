@@ -1,4 +1,6 @@
 const { t } = require("../localization/index.js");
+const { assertUniqueNotesCharacters } = require("../hoyolab-modules/notes-alert-settings.js");
+const { smartNotes } = require("../hoyolab-modules/smart-notes.js");
 const commands = require("./command-lifecycle.js");
 const { isDeepStrictEqual } = require("node:util");
 
@@ -35,13 +37,49 @@ function buildRegistry (config, key, types, registry, current) {
 			}
 		}
 	}
-	catch {
+	catch (e) {
+		if (e.code === "ERR_NOTES_THRESHOLD_TIME") {
+			throw e;
+		}
 		throw new Error(key === "accounts" ? "Check active account settings and cookie references." : "Check active notification platform settings.");
 	}
 	finally {
 		registry.list = live;
 	}
 	return next;
+}
+
+function validateRuntime (config) {
+	const previous = globalThis.app;
+	try {
+		globalThis.app = {
+			Config: require("../classes/config.js"),
+			Error: require("./error.js"),
+			HoyoLab: require("../hoyolab-modules/template.js"),
+			Platform: require("../platforms/template.js"),
+			RegionalTaskManager: require("./regional-task-manager.js"),
+			Utils: new (require("../singleton/utils.js"))(),
+			Logger: { info () {}, warn () {}, error () {} },
+			...previous
+		};
+		prepareRuntime(config);
+	}
+	finally {
+		if (previous === undefined) {
+			delete globalThis.app;
+		}
+		else {
+			globalThis.app = previous;
+		}
+	}
+}
+
+function charactersFrom (entries) {
+	return entries.flatMap(({ instance: platform }) => platform.accounts?.map(account => ({ account, platform })) ?? []);
+}
+
+function configuredCharacters ({ instance: platform }) {
+	return (platform.data ?? []).map(({ character: account }) => ({ account, platform }));
 }
 
 function prepareRuntime (config, current = {}, { http = false } = {}) {
@@ -61,6 +99,7 @@ function prepareRuntime (config, current = {}, { http = false } = {}) {
 	const entries = Config.entries(config);
 	return Config.withData(entries, () => {
 		const accounts = buildRegistry(config, "accounts", games, HoyoLab, current);
+		assertUniqueNotesCharacters(accounts.flatMap(configuredCharacters));
 		const platforms = buildRegistry(config, "platforms", channels, Platform, current);
 		const settings = config.crons ?? {};
 		const gameNames = accounts.map(({ instance }) => instance.name);
@@ -145,6 +184,7 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 		};
 		await app.Config.withData(next.entries, () => app.Got.withData(next.requests,
 			() => app.HoyoLab.withLoginAccounts(instances(next.accounts), instances(accounts), login)));
+		assertUniqueNotesCharacters(charactersFrom(next.accounts));
 		for (const platform of added) {
 			if (platform.name === "telegram") {
 				continue;
@@ -182,7 +222,7 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 			}
 		}
 	}
-	catch {
+	catch (e) {
 		if (paused) {
 			for (const timer of handles(newSchedules)) {
 				timer.stop();
@@ -211,6 +251,9 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 		if (commandsPaused) {
 			commands.resume();
 		}
+		if (e.code === "ERR_DUPLICATE_NOTES_CHARACTER") {
+			throw e;
+		}
 		throw new Error("Could not initialize the changed accounts, notification platforms or schedules.");
 	}
 
@@ -218,6 +261,7 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 	app.Got.data = next.requests;
 	app.HoyoLab.list = instances(next.accounts);
 	app.Platform.list = instances(next.platforms);
+	smartNotes.configure(charactersFrom(next.accounts), config.crons ?? {});
 	if (current.config && current.config.loglevel !== config.loglevel) {
 		app.Logger.setLevel(config.loglevel);
 	}
@@ -242,4 +286,4 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 	return next;
 }
 
-module.exports = { applyRuntime, prepareRuntime };
+module.exports = { applyRuntime, prepareRuntime, validateRuntime };

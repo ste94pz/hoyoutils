@@ -53,6 +53,9 @@ async function update (draft) {
 		if (draft) {
 			report("Saved. Check the running service log for the reload result.");
 		}
+		else if (snapshot.invalid) {
+			report("The configuration is invalid. Edit the files and save to validate them.", true);
+		}
 		else {
 			report(snapshot.config === null ? "Create a configuration with guided setup or paste JSON5." : "Loaded configuration files.");
 		}

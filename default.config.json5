@@ -62,18 +62,14 @@
         dailiesReminderHour: 21, // Game server time (0-23)
         dailiesReminderMinute: 0, // 0-59
         dailiesReminderTimeZone: null, // Optional IANA timezone, e.g. 'America/New_York'; null uses game server time
-        expedition: { mode: 'cron', expression: '0 */30 * * * *' },
         mimo: { mode: 'cron', expression: '0 0 */6 * * *' },
         mimoRestock: true, // One extra run between 19:00 and midnight UTC+8 on Monday (Star Rail) / Wednesday (ZZZ).
         mimoJitter: 0, // Random delay in seconds before running Mimo (0-N). Helps avoid rate limits at reset time.
         hilichurl: { mode: 'cron', expression: '0 0 11 * * *' }, // 11:00 AM local time (adjust for your timezone if event resets at a different time)
         hilichurlJitter: 0, // Random delay in seconds before running Hilichurl Workshop (0-N).
         missedCheckIn: { mode: 'cron', expression: '0 0 23 * * *' }, // UTC+8, one hour before HoYoLAB daily reset
-        realmCurrency: { mode: 'cron', expression: '0 */1 * * *' },
         shopStatus: { mode: 'cron', expression: '0 */1 * * *' },
-        stamina: { mode: 'cron', expression: '0 */30 * * * *' },
         // Replace a job's schedule to randomize it independently per supported game (interval minimum: 5m):
-        // expedition: { mode: 'interval', min: '30m', max: '1h' },
         // checkIn: { mode: 'daily-window', start: '00:30', end: '02:00' },
     },
     // Optional: define a cookie once and reuse it in any account entry below with cookieKey: 'main'.
@@ -114,19 +110,7 @@
                     redeemCode: false,
                     dailiesCheck: true, // Enable this if you want to get reminded to do your daily commissions
                     weekliesCheck: true, // Enable this if you want to get reminded to do your weeklies
-                    realm: {
-                        check: false,
-                        persistent: false,
-                    },
-                    stamina: {
-                        check: false, // Enable this if you want to get notified when your stamina is above the threshold
-                        threshold: 0, // Your stamina threshold, only fires notification when your stamina is above this value
-                        persistent: false, // Set to true if you want to get notified every time your stamina is above the threshold
-                    },
-                    expedition: {
-                        check: false, // Enable this if you want to get notified when your expedition is done
-                        persistent: false, // Set to true if you want to get notified every time your expedition is done
-                    },
+                    notesAlerts: {}, // Example: { stamina: [180, '90%', '30m', 'full'], expedition: [1, 'all'], realmCurrency: ['90%', 'full'] }
                     mimo: {
                         check: false, // NOT CURRENTLY SUPPORTED - Genshin uses a different API structure
                     },
@@ -168,15 +152,7 @@
                     redeemCode: false,
                     dailiesCheck: false,
                     weekliesCheck: false,
-                    stamina: {
-                        check: false,
-                        threshold: 0,
-                        persistent: false,
-                    },
-                    expedition: {
-                        check: false,
-                        persistent: false,
-                    },
+                    notesAlerts: {}, // Example: { stamina: ['90%', '30m', 'full'], expedition: [1, 'all'] }
                     mimo: {
                         check: false,
                         // All shop rewards are once per season; weekly restocks replenish shared stock.
@@ -213,15 +189,7 @@
                     cookie: '',
                     dailiesCheck: false,
                     weekliesCheck: false,
-                    stamina: {
-                        check: false,
-                        threshold: 0,
-                        persistent: false,
-                    },
-                    expedition: {
-                        check: false,
-                        persistent: false,
-                    },
+                    notesAlerts: {}, // Example: { stamina: ['90%', '30m', 'full'], expedition: [1, 'all'] }
                     mimo: {
                         check: false,
                         shopPolicy: [
@@ -271,11 +239,7 @@
                         reservePoints: 0, // Minimum points kept from lottery spending; guaranteed exchanges can use them.
                         redeemDraw: true,
                     },
-                    stamina: {
-                        check: false,
-                        threshold: 0,
-                        persistent: false,
-                    },
+                    notesAlerts: {}, // Example: { stamina: ['90%', '30m', 'full'] }
                     discord: {
                         // Your Discord user ID to ping you when to do your dailies/weeklies (will only work if discord bot / webhook is configured)
                         // or when your stamina is above the threshold and your expedition is done

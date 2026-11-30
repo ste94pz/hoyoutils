@@ -61,7 +61,7 @@ function runProbe (cwd, { hold = false, refuse = false, env } = {}) {
 function makeWorkspace (t, platforms = [{}]) {
 	const directory = mkdtempSync(join(tmpdir(), "hoyoutils-startup-lock-"));
 	t.after(() => rmSync(directory, { recursive: true, force: true }));
-	writeFileSync(join(directory, "config.json5"), JSON.stringify({ platforms }));
+	writeFileSync(join(directory, "config.json5"), JSON.stringify({ platforms, accounts: [{ type: "genshin", active: false }]}));
 	return directory;
 }
 
@@ -196,11 +196,11 @@ test("Replacing a live lock inode defeats cooperative writer exclusion", { skip:
 	}
 });
 
-test("Startup without platforms exits without creating the data directory", async t => {
+test("Startup without platforms rejects the configuration and exits without creating the data directory", async t => {
 	const directory = makeWorkspace(t, []);
 	const result = await runProbe(directory, { refuse: true, env: { PATH: directory } }).exited;
-	assert.equal(result.code, 0, result.stderr);
-	assert.match(result.stderr, /No platforms configured/u);
+	assert.equal(result.code, 1, result.stderr);
+	assert.match(result.stderr, /could not load a valid configuration/u);
 	assert.equal(existsSync(join(directory, "data")), false);
 });
 

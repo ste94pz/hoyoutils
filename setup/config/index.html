@@ -474,73 +474,16 @@
                 </div>
 
                 <div class="platform-section">
-                    <h3><label for="genshinrealm" data-i18n="Realm:">Realm:</label></h3>
-
-                    <label for="genshinrealmCheck" data-i18n="Check:">Check:</label>
-                    <select id="genshinrealmCheck">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="(false by default)">(false by default)</div>
-
-                    <label for="genshinrealmpersistent" data-i18n="persistent:">persistent:</label>
-                    <select id="genshinrealmpersistent">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="(false by default)">(false by default)</div>
+                    <h3 data-i18n="Realtime Notes Alerts">Realtime Notes Alerts</h3>
+                    <label for="genshinNotesstamina" data-i18n="Stamina">Stamina</label>
+                    <input type="text" id="genshinNotesstamina" placeholder="180, 90%, 30m, full">
+                    <label for="genshinNotesexpedition" data-i18n="Expedition">Expedition</label>
+                    <input type="text" id="genshinNotesexpedition" placeholder="1, 50%, 30m, all">
+                    <label for="genshinNotesrealmCurrency" data-i18n="Realm Currency">Realm Currency</label>
+                    <input type="text" id="genshinNotesrealmCurrency" placeholder="90%, 30m, full">
+                    <div class="small-text" data-i18n="Separate alert thresholds with commas. Leave blank to disable.">Separate alert thresholds with commas. Leave blank to disable.</div>
                 </div>
 
-                <div class="platform-section">
-                    <h3><label for="genshinstamina" data-i18n="Stamina:">Stamina:</label></h3>
-
-                    <label for="genshinstaminaCheck" data-i18n="Check:">Check:</label>
-                    <select id="genshinstaminaCheck">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="Enable this if you want to get notified when your stamina is above the threshold (false by default)">Enable this if you want to get notified when your stamina is above the
-                        threshold (false by default)</div>
-
-                    <label for="genshinthreshold" data-i18n="threshold:">threshold:</label>
-                    <input type="text" id="genshinthreshold" placeholder="150">
-                    <div class="small-text" data-i18n="Your stamina threshold, only fires notification when your stamina is above this value (150 by default)">Your stamina threshold, only fires notification when your stamina is above
-                        this value (150 by default)</div>
-
-                    <label for="genshinstaminapersistent" data-i18n="persistent:">persistent:</label>
-                    <select id="genshinstaminapersistent">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="Set to true if you want to get notified every time your stamina is above the threshold (false by default)">Set to true if you want to get notified every time your stamina is above the
-                        threshold (false by default)</div>
-                </div>
-
-                <div class="platform-section">
-                    <h3><label for="genshinexpedition" data-i18n="Expedition:">Expedition:</label></h3>
-
-                    <label for="genshinexpeditionCheck" data-i18n="Check:">Check:</label>
-                    <select id="genshinexpeditionCheck">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="Enable this if you want to get notified when your expedition is done (false by default)">Enable this if you want to get notified when your expedition is done (false
-                        by default)</div>
-
-                    <label for="genshinexpeditionpersistent" data-i18n="persistent:">persistent:</label>
-                    <select id="genshinexpeditionpersistent">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="Set to true if you want to get notified every time your expedition is done (false by default)">Set to true if you want to get notified every time your expedition is done
-                        (false by default)</div>
-                </div>
                 <div class="platform-section">
                     <h3><label for="genshindiscord" data-i18n="Discord:">Discord:</label></h3>
                     <label for="genshinuserId" data-i18n="userId:">userId:</label>
@@ -618,52 +561,12 @@
                     default)</div>
 
                 <div class="platform-section">
-                    <h3><label for="starrailstamina" data-i18n="Stamina:">Stamina:</label></h3>
-
-                    <label for="starrailstaminaCheck" data-i18n="Check:">Check:</label>
-                    <select id="starrailstaminaCheck">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="Enable this if you want to get notified when your stamina is above the threshold (false by default)">Enable this if you want to get notified when your stamina is above the
-                        threshold (false by default)</div>
-
-                    <label for="starrailthreshold" data-i18n="Threshold:">Threshold:</label>
-                    <input type="text" id="starrailthreshold" placeholder="150">
-                    <div class="small-text" data-i18n="Your stamina threshold, only fires notification when your stamina is above this value (150 by default)">Your stamina threshold, only fires notification when your stamina is above
-                        this value (150 by default)</div>
-
-                    <label for="starrailstaminapersistent" data-i18n="Persistent:">Persistent:</label>
-                    <select id="starrailstaminapersistent">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="Set to true if you want to get notified every time your stamina is above the threshold (false by default)">Set to true if you want to get notified every time your stamina is above the
-                        threshold (false by default)</div>
-                </div>
-
-                <div class="platform-section">
-                    <h3><label for="starrailexpedition" data-i18n="Expedition:">Expedition:</label></h3>
-
-                    <label for="starrailexpeditionCheck" data-i18n="Check:">Check:</label>
-                    <select id="starrailexpeditionCheck">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="Enable this if you want to get notified when your expedition is done (false by default)">Enable this if you want to get notified when your expedition is done (false
-                        by default)</div>
-
-                    <label for="starrailexpeditionpersistent" data-i18n="Persistent:">Persistent:</label>
-                    <select id="starrailexpeditionpersistent">
-                        <option value="select" data-i18n="Select option">Select option</option>
-                        <option value="true" data-i18n="true">true</option>
-                        <option value="false" data-i18n="false">false</option>
-                    </select>
-                    <div class="small-text" data-i18n="Set to true if you want to get notified every time your expedition is done (false by default)">Set to true if you want to get notified every time your expedition is done
-                        (false by default)</div>
+                    <h3 data-i18n="Realtime Notes Alerts">Realtime Notes Alerts</h3>
+                    <label for="starrailNotesstamina" data-i18n="Stamina">Stamina</label>
+                    <input type="text" id="starrailNotesstamina" placeholder="180, 90%, 30m, full">
+                    <label for="starrailNotesexpedition" data-i18n="Expedition">Expedition</label>
+                    <input type="text" id="starrailNotesexpedition" placeholder="1, 50%, 30m, all">
+                    <div class="small-text" data-i18n="Separate alert thresholds with commas. Leave blank to disable.">Separate alert thresholds with commas. Leave blank to disable.</div>
                 </div>
 
                 <div class="platform-section">
@@ -741,24 +644,12 @@
                     <option value="false" data-i18n="false">false</option>
                 </select>
 
-                <label for="zenlessstaminaCheck" data-i18n="Stamina Check:">Stamina Check:</label>
-                <select id="zenlessstaminaCheck">
-                    <option value="select" data-i18n="Select option">Select option</option>
-                    <option value="true" data-i18n="true">true</option>
-                    <option value="false" data-i18n="false">false</option>
-                </select>
-                <div class="small-text" data-i18n="(false by default)">(false by default)</div>
-
-                <label for="zenlessthreshold" data-i18n="Stamina Threshold:">Stamina Threshold:</label>
-                <input type="text" id="zenlessthreshold" placeholder="200">
-
-                <label for="zenlessstaminapersistent" data-i18n="Stamina Persistent:">Stamina Persistent:</label>
-                <select id="zenlessstaminapersistent">
-                    <option value="select" data-i18n="Select option">Select option</option>
-                    <option value="true" data-i18n="true">true</option>
-                    <option value="false" data-i18n="false">false</option>
-                </select>
-                <div class="small-text" data-i18n="(false by default)">(false by default)</div>
+                <div class="platform-section">
+                    <h3 data-i18n="Realtime Notes Alerts">Realtime Notes Alerts</h3>
+                    <label for="zenlessNotesstamina" data-i18n="Stamina">Stamina</label>
+                    <input type="text" id="zenlessNotesstamina" placeholder="180, 90%, 30m, full">
+                    <div class="small-text" data-i18n="Separate alert thresholds with commas. Leave blank to disable.">Separate alert thresholds with commas. Leave blank to disable.</div>
+                </div>
 
                 <label for="zenlessuserId" data-i18n="Discord User ID:">Discord User ID:</label>
                 <input type="text" id="zenlessuserId" placeholder="null">
@@ -881,7 +772,8 @@
 
         function preserveAccountRow(element, edited) {
             return preserveFields(importedRows[element.dataset.importIndex], edited,
-                ['cookie', 'cookieKey', 'character', 'redeemCode', 'weekliesCheck']);
+                ['cookie', 'cookieKey', 'character', 'redeemCode', 'weekliesCheck', 'notesAlerts',
+                    ...(Object.hasOwn(edited, 'notesAlerts') ? ['stamina', 'expedition', 'realm'] : [])]);
         }
         let importedPlatforms = {};
         let extraPlatforms = [];
@@ -959,13 +851,10 @@
         const cronDefaults = {
             checkIn: '0 0 0 * * *',
             codeRedeem: '*/15 * * * *',
-            expedition: '0 */30 * * * *',
             mimo: '0 0 */6 * * *',
             hilichurl: '0 0 11 * * *',
             missedCheckIn: '0 0 23 * * *',
-            realmCurrency: '0 */1 * * *',
             shopStatus: '0 */1 * * *',
-            stamina: '0 */30 * * * *',
         };
         let importedCrons = {};
 
@@ -1033,6 +922,9 @@
         function exportCronConfig() {
             const crons = { ...importedCrons };
             delete crons.giftCodeRedeem;
+            delete crons.stamina;
+            delete crons.expedition;
+            delete crons.realmCurrency;
             for (const name of Object.keys(cronDefaults)) {
                 const mode = document.getElementById(`${name}Mode`).value;
                 if (mode === 'cron') {
@@ -1228,9 +1120,16 @@
             fillAccountCookie(accountElement, entry);
             setBooleanSelectValue(accountElement.querySelector('select[id*="redeemCode"]'), entry.redeemCode);
             setBooleanSelectValue(accountElement.querySelector('select[id*="dailiesCheck"]'), entry.dailiesCheck);
-            setBooleanSelectValue(accountElement.querySelector('select[id*="staminaCheck"]'), entry.stamina?.check);
-            setInputValue(accountElement.querySelector('input[id*="threshold"]'), entry.stamina?.threshold);
-            setBooleanSelectValue(accountElement.querySelector('select[id*="staminapersistent"]'), entry.stamina?.persistent);
+            const alerts = entry.notesAlerts ?? {
+                stamina: entry.stamina?.check === true ? Math.ceil(entry.stamina.threshold ?? 0) : undefined,
+                expedition: entry.expedition?.check === true ? 'all' : undefined,
+                realmCurrency: entry.realm?.check === true ? 'full' : undefined,
+            };
+            for (const type of ['stamina', 'expedition', 'realmCurrency']) {
+                const value = alerts[type];
+                setInputValue(accountElement.querySelector(`input[id*="Notes${type}"]`),
+                    Array.isArray(value) ? value.join(', ') : value);
+            }
             setInputValue(accountElement.querySelector('input[id*="userId"]'), entry.discord?.userId);
         }
 
@@ -1242,13 +1141,6 @@
             setBooleanSelectValue(accountElement.querySelector('#genshinHilichurlCheck'), entry.hilichurl?.check);
             setBooleanSelectValue(accountElement.querySelector('#genshinHilichurlRedeem'), entry.hilichurl?.redeem, 'true');
             setBooleanSelectValue(accountElement.querySelector('#genshinHilichurlBind'), entry.hilichurl?.bindCharacter);
-            const realm = entry.realm || {};
-            setBooleanSelectValue(accountElement.querySelector('select[id*="genshinrealmCheck"]'), realm.check);
-            setBooleanSelectValue(accountElement.querySelector('select[id*="genshinrealmpersistent"]'), realm.persistent);
-
-            const expedition = entry.expedition || {};
-            setBooleanSelectValue(accountElement.querySelector('select[id*="genshinexpeditionCheck"]'), expedition.check);
-            setBooleanSelectValue(accountElement.querySelector('select[id*="genshinexpeditionpersistent"]'), expedition.persistent);
         }
 
         function fillStarRailAccount(accountElement, data) {
@@ -1256,9 +1148,6 @@
             fillCharacterAccount(accountElement, entry);
             setBooleanSelectValue(accountElement.querySelector('select[id*="starrailweekliesCheck"]'), entry.weekliesCheck);
 
-            const expedition = entry.expedition || {};
-            setBooleanSelectValue(accountElement.querySelector('select[id*="starrailexpeditionCheck"]'), expedition.check);
-            setBooleanSelectValue(accountElement.querySelector('select[id*="starrailexpeditionpersistent"]'), expedition.persistent);
         }
 
         function fillZenlessAccount(accountElement, data) {
@@ -1381,12 +1270,16 @@
             return { character: { uid, region } };
         }
 
-        function readStaminaSettings(accountElement, defaultThreshold) {
-            return {
-                check: accountElement.querySelector('select[id*="staminaCheck"]')?.value === 'true',
-                threshold: parseInt(accountElement.querySelector('input[id*="threshold"]')?.value || defaultThreshold, 10),
-                persistent: accountElement.querySelector('select[id*="staminapersistent"]')?.value === 'true',
-            };
+        function readNotesAlerts(accountElement) {
+            const alerts = {};
+            for (const type of ['stamina', 'expedition', 'realmCurrency']) {
+                const value = accountElement.querySelector(`input[id*="Notes${type}"]`)?.value.trim();
+                if (value) {
+                    alerts[type] = value.split(',').map(item => item.trim())
+                        .map(item => /^\d+$/.test(item) ? Number(item) : item);
+                }
+            }
+            return alerts;
         }
 
         function platformIds() {
@@ -1549,7 +1442,7 @@
                     shopStatus: accountElement.querySelector('select[id*="zenlessshopStatus"]').value === 'true',
                     dailiesCheck: accountElement.querySelector('select[id*="zenlessdailiesCheck"]').value === 'true',
                     ...(weekliesCheck !== 'default' && { weekliesCheck: weekliesCheck === 'true' }),
-                    stamina: readStaminaSettings(accountElement, '200'),
+                    notesAlerts: readNotesAlerts(accountElement),
                     discord: {
                         userId: accountElement.querySelector('input[id*="zenlessuserId"]').value || null,
                     }
@@ -1611,25 +1504,11 @@
             const redeemCodeElement = accountElement.querySelector('select[id*="redeemCode"]');
             const dailiesCheckElement = accountElement.querySelector('select[id*="dailiesCheck"]');
             const weekliesCheckElement = accountElement.querySelector('select[id*="weekliesCheck"]');
-            const expeditionCheckElement = accountElement.querySelector('select[id*="expeditionCheck"]');
-            const expeditionPersistentElement = accountElement.querySelector('select[id*="expeditionpersistent"]');
             const userIdElement = accountElement.querySelector('input[id*="userId"]');
-
-            let realmCheck = false;
-            let realmPersistent = false;
-
-            if (isGenshin) {
-                const realmCheckElement = accountElement.querySelector('select[id*="realmCheck"]');
-                const realmPersistentElement = accountElement.querySelector('select[id*="realmpersistent"]');
-                realmCheck = realmCheckElement ? realmCheckElement.value === 'true' : false;
-                realmPersistent = realmPersistentElement ? realmPersistentElement.value === 'true' : false;
-            }
 
             const redeemCode = redeemCodeElement ? redeemCodeElement.value === 'true' : false;
             const dailiesCheck = dailiesCheckElement ? dailiesCheckElement.value === 'true' : false;
             const weekliesCheck = weekliesCheckElement ? weekliesCheckElement.value === 'true' : false;
-            const expeditionCheck = expeditionCheckElement ? expeditionCheckElement.value === 'true' : false;
-            const expeditionPersistent = expeditionPersistentElement ? expeditionPersistentElement.value === 'true' : false;
             let userId = userIdElement ? userIdElement.value : '';
 
             if (userId === '') {
@@ -1650,18 +1529,9 @@
                     redeem: accountElement.querySelector('#genshinHilichurlRedeem').value === 'true',
                     bindCharacter: accountElement.querySelector('#genshinHilichurlBind').value === 'true',
                 };
-                accountData.realm = {
-                    check: realmCheck,
-                    persistent: realmPersistent,
-                };
             }
 
-            accountData.stamina = readStaminaSettings(accountElement, '150');
-
-            accountData.expedition = {
-                check: expeditionCheck,
-                persistent: expeditionPersistent,
-            };
+            accountData.notesAlerts = readNotesAlerts(accountElement);
 
             accountData.discord = {
                 userId: userId,

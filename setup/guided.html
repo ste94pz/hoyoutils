@@ -12,6 +12,7 @@
     <script src="/setup/config/localization.js" defer></script>
     <script src="/config-session.js" defer></script>
     <script src="/guided-fields.js" defer></script>
+    <script src="/notes-impact-view.js" defer></script>
     <script src="/guided.js" defer></script>
 </head>
 <body>
@@ -34,6 +35,7 @@
                     <button type="button" data-panel="accounts" aria-pressed="false" data-i18n="Game accounts">Game accounts</button>
                     <button type="button" data-panel="platforms" aria-pressed="false" data-i18n="Notifications">Notifications</button>
                     <button type="button" data-panel="schedules" aria-pressed="false" data-i18n="Schedules">Schedules</button>
+                    <button type="button" data-panel="impact" aria-pressed="false" data-i18n="API impact">API impact</button>
                     <button type="button" data-panel="credentials" aria-pressed="false" data-i18n="Credentials">Credentials</button>
                 </nav>
                 <section id="general" aria-labelledby="general-title">
@@ -54,6 +56,12 @@
                     <h2 id="schedules-title" data-i18n="Schedules">Schedules</h2>
                     <p data-i18n="Set fixed cron expressions, randomized intervals or daily windows for supported jobs.">Set fixed cron expressions, randomized intervals or daily windows for supported jobs.</p>
                     <div id="schedules-fields"></div>
+                </section>
+                <section id="impact" aria-labelledby="impact-title" hidden>
+                    <h2 id="impact-title" data-i18n="Automatic Realtime Notes requests">Automatic Realtime Notes requests</h2>
+                    <p data-i18n="Weekly estimate from your current settings, including unsaved edits.">Weekly estimate from your current settings, including unsaved edits.</p>
+                    <div id="impact-results" aria-live="polite"></div>
+                    <p data-i18n="Smart shows an idle week with no other Notes updates. Threshold crossings can trigger earlier checks. Other rows show scheduled opportunities. Cache hits and shared responses can reduce HTTP calls, and retries can add calls.">Smart shows an idle week with no other Notes updates. Threshold crossings can trigger earlier checks. Other rows show scheduled opportunities. Cache hits and shared responses can reduce HTTP calls, and retries can add calls.</p>
                 </section>
                 <section id="credentials" aria-labelledby="credentials-title" hidden>
                     <h2 id="credentials-title" data-i18n="Credentials">Credentials</h2>

@@ -3,6 +3,7 @@ const { randomUUID } = require("node:crypto");
 const { basename, dirname, join, resolve } = require("node:path");
 const JSON5 = require("json5");
 const { t, setLanguage } = require("../localization/index.js");
+const { migrateNotesAlerts } = require("../hoyolab-modules/notes-alert-settings.js");
 const { acquireFileLock, supportsFileLock } = require("./file-lock.js");
 
 const journalName = ".hoyoutils-config-transaction.json";
@@ -300,7 +301,8 @@ function load (configPath, secretsPath, { localize = false } = {}) {
 	if (fs.existsSync(journal) || before[0] !== stamp(configPath) || before[1] !== stamp(secretsPath)) {
 		throw changed();
 	}
-	return { config, text, ...prepare(config, secretsPath, secrets) };
+	const migratedNotes = migrateNotesAlerts(config) ? serialize(config) : null;
+	return { config, text, migratedNotes, ...prepare(config, secretsPath, secrets) };
 }
 
 function lockDirectory (dir) {
@@ -312,7 +314,7 @@ function lockDirectory (dir) {
 	return { release: () => fs.rmdirSync(path) };
 }
 
-function migrate (configPath, secretsPath) {
+function migrate (configPath, secretsPath, { reload, validate }) {
 	const dir = dirname(configPath);
 	let lock;
 	try {
@@ -324,24 +326,34 @@ function migrate (configPath, secretsPath) {
 
 	try {
 		const state = load(configPath, secretsPath);
-		if (!state.needsMigration) {
-			return state;
+		if (reload && state.needsMigration) {
+			throw new Error("Separate inline credentials before reloading.");
+		}
+		const resolved = resolveCredentials({ ...state, config: structuredClone(state.config) });
+		validate?.(resolved);
+		if (!state.needsMigration && state.migratedNotes === null) {
+			return resolved;
 		}
 		try {
 			const stat = fs.lstatSync(configPath);
 			if (!stat.isFile() || stat.nlink !== 1 || fs.readFileSync(configPath, "utf8") !== state.text) {
 				throw new Error();
 			}
-			publishFile(secretsPath, serialize(state.secrets), true, lock);
-			// Publish the secrets before removing the inline copy.
-			syncDirectory(dir);
-			publishFile(configPath, serialize(state.config), false, lock);
+			if (state.needsMigration) {
+				publishFile(secretsPath, serialize(state.secrets), true, lock);
+				// Publish the secrets before removing the inline copy.
+				syncDirectory(dir);
+			}
+			publishFile(configPath, state.needsMigration ? serialize(state.config) : state.migratedNotes, false, lock);
 			syncDirectory(dir);
 		}
 		catch {
-			throw new Error(t `Could not finish secrets migration for (${configPath}). Check both files and directory permissions.`);
+			if (state.needsMigration) {
+				throw new Error(t `Could not finish secrets migration for (${configPath}). Check both files and directory permissions.`);
+			}
+			throw new Error(t("Could not save the Notes configuration migration. Check the configuration directory permissions."));
 		}
-		return state;
+		return resolved;
 	}
 	finally {
 		lock.release();
@@ -376,16 +388,18 @@ function resolveCredentials ({ config, secrets }) {
 	return config;
 }
 
-function loadConfig (path, { reload = false } = {}) {
+function loadConfig (path, { reload = false, validate } = {}) {
 	const { configPath, secretsPath } = paths(path);
-	let state = load(configPath, secretsPath, { localize: !reload });
-	if (state.needsMigration) {
-		if (reload) {
-			throw new Error("Separate inline credentials before reloading.");
-		}
-		state = migrate(configPath, secretsPath);
+	const state = load(configPath, secretsPath, { localize: !reload });
+	if (reload && state.needsMigration) {
+		throw new Error("Separate inline credentials before reloading.");
 	}
-	return resolveCredentials(state);
+	if (state.needsMigration || state.migratedNotes !== null) {
+		return migrate(configPath, secretsPath, { reload, validate });
+	}
+	const config = resolveCredentials(state);
+	validate?.(config);
+	return config;
 }
 
 module.exports = Object.assign(loadConfig, { paths, prepare, resolveCredentials, readSecrets, serialize, journalName, publishFile, syncDirectory, lockDirectory });

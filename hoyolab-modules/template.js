@@ -5,6 +5,7 @@ const { AsyncLocalStorage } = require("node:async_hooks");
 const { requestPassportRefresh } = require("./passport-request.js");
 const { canRestoreRedemption, redeemWithRefresh, REDEMPTION_GAME_BIZ, wasRedeemed } = require("./redemption-request.js");
 
+const { normalizeNotesAlerts } = require("./notes-alert-settings.js");
 const DataCache = require("./cache.js");
 const CustomHoyoError = require("./error-messages.js");
 
@@ -188,63 +189,11 @@ module.exports = class HoyoLab {
 				});
 			}
 
-			const { realm } = account;
-			if (realm && typeof realm.check !== "boolean") {
-				throw new app.Error({
-					message: t("Invalid realm.check provided for HoyoLab expected boolean."),
-					args: {
-						realm,
-						type: typeof realm.check
-					}
-				});
-			}
-			if (realm && typeof realm.persistent !== "boolean") {
-				throw new app.Error({
-					message: t("Invalid realm.persistent provided for HoyoLab expected boolean."),
-					args: {
-						realm,
-						type: typeof realm.persistent
-					}
-				});
-			}
-
-			const { stamina } = account;
-			if (!stamina || typeof stamina.check !== "boolean" || typeof stamina.threshold !== "number" || typeof stamina.persistent !== "boolean") {
-				throw new app.Error({
-					message: t("Invalid stamina object provided for HoyoLab."),
-					args: {
-						stamina
-					}
-				});
-			}
-
-			const maxStamina = defaults.config.maxStamina;
-			if (stamina.threshold > maxStamina) {
-				throw new app.Error({
-					message: t `Invalid stamina threshold provided for ${name}. Maximum stamina is ${maxStamina}.`,
-					args: {
-						threshold: stamina.threshold
-					}
-				});
-			}
-
-			const { expedition } = account;
-			if (expedition && typeof expedition.check !== "boolean") {
-				throw new app.Error({
-					message: t("Invalid expedition.check provided for HoyoLab expected boolean."),
-					args: {
-						expedition
-					}
-				});
-			}
-			if (expedition && typeof expedition.persistent !== "boolean") {
-				throw new app.Error({
-					message: t("Invalid expedition.persistent provided for HoyoLab expected boolean."),
-					args: {
-						expedition
-					}
-				});
-			}
+			const notesAlerts = normalizeNotesAlerts(account, this.#name, defaults.config.maxStamina);
+			const legacyThreshold = account.stamina?.threshold;
+			const notesCacheThreshold = typeof legacyThreshold === "number" && account.notesAlerts === undefined
+				? legacyThreshold
+				: defaults.config.maxStamina;
 
 			validateHilichurlBindingConsent(account.hilichurl?.bindCharacter, character, this.#name);
 			const parsedCookie = this.#parseCookie(account.cookie);
@@ -260,12 +209,11 @@ module.exports = class HoyoLab {
 				redeemCode: parsedCookie.codeRedeem !== false ? redeemCode : parsedCookie.codeRedeem,
 				redeemCodeConfigured: redeemCode,
 				shopStatus,
-				realm,
 				dailiesCheck,
 				dailyLotteryCheck,
 				weekliesCheck,
-				stamina,
-				expedition,
+				notesAlerts,
+				notesCacheThreshold,
 				mimo: account.mimo,
 				character,
 				hilichurl: account.hilichurl,

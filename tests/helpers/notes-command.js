@@ -23,11 +23,23 @@ async function assertWeeklyNotesRendering ({ game, cache, replies, requests }, n
 		assert.equal(requests.length, requestCount + 1, `${channel} starts with a cache miss`);
 
 		const snapshot = cache.get(key);
-		for (const { overrides, output = expected } of [{}, ...cachedCases]) {
-			cache.set(key, JSON.parse(JSON.stringify({ ...snapshot, ...overrides })));
-			await run();
-			assertOutput(output);
-			assert.equal(requests.length, requestCount + 1, `${channel} reuses the cached snapshot`);
+		replies.push(note);
+		await run();
+		assertOutput(expected);
+		assert.equal(requests.length, requestCount + 2, `${channel} requests fresh Notes even with a warm cache`);
+		const original = game.notes;
+		try {
+			for (const { overrides, output = expected } of cachedCases) {
+				game.notes = async (_, options) => {
+					assert.equal(options.fresh, true);
+					return { success: true, data: { ...JSON.parse(JSON.stringify({ ...snapshot, ...overrides })), assets: account.assets } };
+				};
+				await run();
+				assertOutput(output);
+			}
+		}
+		finally {
+			game.notes = original;
 		}
 		await game.dataCache.invalidateCache(account);
 	}

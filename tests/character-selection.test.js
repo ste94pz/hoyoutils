@@ -149,10 +149,10 @@ for (const [label, game, overrides, message] of [
 		"genshin",
 		{ character: {}, hilichurl: { bindCharacter: "true" } },
 		"Invalid character selection. Configure both character.uid and character.region for a supported game."],
-	["follows expedition validation",
+	["follows expedition threshold validation",
 		"genshin",
-		{ expedition: { check: false }, hilichurl: { bindCharacter: "true" } },
-		"Invalid expedition.persistent provided for HoyoLab expected boolean."]
+		{ notesAlerts: { expedition: [0]}, hilichurl: { bindCharacter: "true" } },
+		"Invalid notesAlerts.expedition threshold. Use an integer, a percentage, a duration, or the maximum."]
 ]) {
 	test(`Hilichurl binding consent ${label}`, async t => {
 		const { requests } = await setup(t);

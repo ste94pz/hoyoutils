@@ -39,6 +39,7 @@ module.exports = class DataCache {
 				if (saved !== false) {
 					state.supersededThrough = order;
 				}
+				return saved !== false;
 			}));
 		}
 		finally {
@@ -57,7 +58,7 @@ module.exports = class DataCache {
 					if (cachedData) {
 						app.Logger.debug("Cache", t `Cache hit for key: ${this.#game} (keyv)`);
 
-						return await this.#updateCachedData(key, cachedData, account.stamina.threshold);
+						return await this.#updateCachedData(key, cachedData, account.notesCacheThreshold ?? account.stamina?.threshold);
 					}
 				}
 

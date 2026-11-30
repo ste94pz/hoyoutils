@@ -4,6 +4,7 @@ const { t } = require("../../localization/index.js");
 const { runCheckIn } = require("../check-in.js");
 const checkInDescriptor = require("./check-in-descriptor.js");
 const Diary = require("./diary.js");
+const { staminaMaximum } = require("../notes-alert-settings.js");
 const Notes = require("./notes.js");
 const { REDEMPTION_URL } = require("./redemption-request.js");
 const RedeemCode = require("./redeem-code.js");
@@ -15,7 +16,7 @@ const DEFAULT_CONSTANTS = {
 	successMessage: "Congratulations, Traveler! You have successfully checked in today~",
 	signedMessage: "Traveler, you've already checked in today~",
 	regenRate: 480,
-	maxStamina: 200,
+	maxStamina: staminaMaximum.genshin,
 	assets: {
 		author: "Paimon",
 		game: "Genshin Impact"
@@ -140,19 +141,8 @@ module.exports = class Genshin extends require("../template.js") {
 					logo: this.#logo,
 					color: this.#color
 				},
-				stamina: {
-					...account.stamina,
-					fired: false
-				},
-				expedition: {
-					...account.expedition,
-					fired: false
-				},
-				realm: {
-					check: account.realm.check ?? false,
-					persistent: account.realm.persistent ?? false,
-					fired: false
-				},
+				notesAlerts: account.notesAlerts,
+				notesCacheThreshold: account.notesCacheThreshold,
 				mimo: {
 					check: account.mimo?.check ?? false,
 					lastRun: null
@@ -178,13 +168,13 @@ module.exports = class Genshin extends require("../template.js") {
 		return runCheckIn(this, checkInDescriptor, "No active accounts found for Genshin Impact", this.name);
 	}
 
-	async notes (accountData) {
+	async notes (accountData, options) {
 		const rn = new Notes(this, {
 			logo: this.#logo,
 			color: this.#color
 		});
 
-		return await rn.notes(accountData);
+		return await rn.notes(accountData, options);
 	}
 
 	async redeemCode (accountData, code, options) {

@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const { createHash } = require("node:crypto");
 const { dirname, join } = require("node:path");
 const JSON5 = require("json5");
+const { migrateNotesAlerts } = require("../hoyolab-modules/notes-alert-settings.js");
 const { paths, journalName, readSecrets, prepare, publishFile, syncDirectory, lockDirectory, resolveCredentials, serialize } = require("./config-secrets.js");
 
 const windowsFiles = process.platform === "win32" ? require("./windows-config-file.js") : null;
@@ -122,12 +123,39 @@ function configFiles (path) {
 			}
 		},
 
-		load () {
+		load (validate) {
 			const lock = lockDirectory(directory);
 			try {
 				recover(lock);
 				const values = read();
-				return { ...values, revision: hash(values) };
+				let migrated;
+				let invalid = false;
+				if (values.config !== null && validate) {
+					try {
+						const settings = parseObject(values.config, "configuration");
+						const changed = migrateNotesAlerts(settings);
+						const supplied = values.secrets === null ? undefined : parseObject(values.secrets, "secrets");
+						const config = structuredClone(settings);
+						const prepared = prepare(config, secretsPath, supplied);
+						validate(resolveCredentials({ config, secrets: prepared.secrets }));
+						if (changed) {
+							migrated = serialize(settings);
+						}
+					}
+					catch {
+						// Invalid files remain available in the text editor for repair.
+						invalid = true;
+					}
+				}
+				if (migrated !== undefined) {
+					if (hash(values) !== hash(read())) {
+						throw conflict();
+					}
+					publishFile(configPath, migrated, false, lock);
+					syncDirectory(directory);
+					values.config = migrated;
+				}
+				return { ...values, revision: hash(values), ...(invalid && { invalid: true }) };
 			}
 			finally {
 				lock.release();
@@ -149,6 +177,7 @@ function configFiles (path) {
 				if (before.secrets !== null && supplied === undefined) {
 					throw new Error("Enter a secrets object. Use {} when no credentials are needed.");
 				}
+				const migratedNotes = migrateNotesAlerts(settings);
 				const prepared = prepare(settings, secretsPath, supplied);
 				validate(resolveCredentials({ config: structuredClone(settings), secrets: prepared.secrets }));
 				const next = supplied === undefined
@@ -156,7 +185,7 @@ function configFiles (path) {
 						config: hash(settings) === original ? config : serialize(settings),
 						secrets: prepared.needsMigration ? serialize(prepared.secrets) : null
 					}
-					: { config, secrets };
+					: { config: migratedNotes ? serialize(settings) : config, secrets };
 				const kinds = ["secrets", "config"].filter(kind => before[kind] !== next[kind]);
 				if (revision !== hash(read())) {
 					throw conflict();

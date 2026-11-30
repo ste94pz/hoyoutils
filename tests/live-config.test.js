@@ -98,6 +98,56 @@ test("the web configurator creates split files, edits text losslessly and reject
 	assert.equal(readFileSync(work.config, "utf8"), updated.config);
 });
 
+test("the configurator migrates legacy Notes on open and when saving a text draft", async t => {
+	const work = workspace(t);
+	const configuration = {
+		...draft,
+		platforms: [{ id: 1, type: "gotify", active: true, url: "http://127.0.0.1" }],
+		crons: { stamina: "retired", whitelist: ["stamina"]},
+		accounts: [{ type: "genshin", active: false, data: [{ stamina: { check: true, threshold: 160, persistent: true } }]}]
+	};
+	writeFileSync(work.config, JSON.stringify(configuration));
+	const secretText = "// keep\n{ platforms: { '1': { token: 'synthetic-token' } } }\n";
+	writeFileSync(work.secrets, secretText, { mode: 0o600 });
+	const { api } = await browser(t, work.config);
+	const first = await api();
+	assert.equal(first.status, 200);
+	const current = await first.json();
+	const JSON5 = require("json5");
+	assert.deepEqual(JSON5.parse(current.config).accounts[0].data[0], { notesAlerts: { stamina: [160]} });
+	assert.deepEqual(JSON5.parse(current.config).crons, { whitelist: ["stamina"]});
+	assert.equal(readFileSync(work.config, "utf8"), current.config);
+
+	const updated = await api({ ...current, config: JSON.stringify(configuration) });
+	assert.equal(updated.status, 200);
+	assert.equal((await updated.json()).config, current.config);
+	assert.equal(readFileSync(work.secrets, "utf8"), secretText);
+});
+
+test("the configurator serves an authenticated Notes estimate without touching files", async t => {
+	const work = workspace(t);
+	const { server, token } = createConfigurator(work.config);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(() => new Promise(resolve => server.close(resolve)));
+	const origin = `http://127.0.0.1:${server.address().port}`;
+	const result = await fetch(`${origin}/api/config/notes-impact`, {
+		method: "POST",
+		headers: { Origin: origin, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+		body: JSON.stringify({ accounts: [{ type: "genshin",
+			data: [{ withCookie: true,
+				withDestination: true,
+				notesAlerts: { stamina: [180, "full"]} }]}],
+		crons: { whitelist: ["stamina"]} })
+	});
+	assert.equal(result.status, 200);
+	assert.deepEqual((await result.json()).games.genshin, {
+		characters: 1, thresholds: 2, smart: 84, dailies: 0, weeklies: 0, howl: 0, shop: [0, 0]
+	});
+	assert.equal(fs.existsSync(work.config), false);
+	assert.equal(fs.existsSync(work.secrets), false);
+});
+
 test("the normal entry point applies paired web saves and external renames in the same process", { timeout: 45_000 }, async t => {
 	let stopWorker = () => {};
 	const work = workspace(t, () => stopWorker());
@@ -443,4 +493,109 @@ test("a concurrent publication cannot produce a mixed configuration at startup",
 	}, { times: 1 });
 	assert.throws(() => load(work.config), /Configuration files are being updated/u);
 	assert.equal(load(work.config).platforms[0].token, "after");
+});
+
+test("invalid settings stay available for repair and are never migrated on open", async t => {
+	const work = workspace(t);
+	const configuration = {
+		...draft,
+		platforms: [{ type: "gotify", active: false }],
+		crons: { stamina: "retired", checkIn: "invalid" },
+		accounts: [{ type: "genshin", active: false, data: [{ stamina: { check: true, threshold: 160 } }]}]
+	};
+	const bad = `// preserve until repaired\n${JSON.stringify(configuration)}\n`;
+	writeFileSync(work.config, bad);
+	const { api } = await browser(t, work.config);
+	const snapshot = await (await api()).json();
+	assert.equal(snapshot.invalid, true);
+	assert.equal(snapshot.config, bad);
+	assert.equal(readFileSync(work.config, "utf8"), bad);
+	const rejected = await api(snapshot);
+	assert.equal(rejected.status, 400);
+	assert.equal(readFileSync(work.config, "utf8"), bad);
+
+	delete configuration.crons.checkIn;
+	const result = await api({ ...snapshot, config: JSON.stringify(configuration) });
+	assert.equal(result.status, 200);
+	const saved = require("json5").parse(readFileSync(work.config, "utf8"));
+	assert.deepEqual(saved.accounts[0].data[0], { notesAlerts: { stamina: [160]} });
+	assert.deepEqual(saved.crons, {});
+});
+
+test("a removed character cannot deliver Notes while a replacement channel is being activated", async t => {
+	const Got = require("../classes/got.js");
+	const Config = require("../classes/config.js");
+	const HoyoLab = require("../hoyolab-modules/template.js");
+	const Genshin = require("../hoyolab-modules/genshin/index.js");
+	const Platform = require("../platforms/template.js");
+	const Gotify = require("../platforms/gotify.js");
+	const { smartNotes } = require("../hoyolab-modules/smart-notes.js");
+	const { applyRuntime } = require("../object/runtime-config.js");
+	const previous = globalThis.app;
+	const previousAccounts = HoyoLab.list;
+	const previousPlatforms = Platform.list;
+	globalThis.app = {
+		Config,
+		Got: await Got.initialize(),
+		HoyoLab,
+		Platform,
+		Error: require("../object/error.js"),
+		RegionalTaskManager: require("../object/regional-task-manager.js"),
+		Utils: new (require("../singleton/utils.js"))(),
+		Logger: { info () {}, warn () {}, error () {} },
+		Cache: { get: async () => null, set: async () => true }
+	};
+	t.after(() => {
+		smartNotes.configure([]);
+		HoyoLab.list = previousAccounts;
+		Platform.list = previousPlatforms;
+		globalThis.app = previous;
+	});
+	t.mock.method(Genshin.prototype, "login", async function () {
+		for (const { cookie, notesAlerts, allowedPlatforms } of this.data) {
+			this.accounts.push({ uid: "synthetic", region: "os_euro", cookie, notesAlerts, allowedPlatforms });
+		}
+	});
+	const send = t.mock.method(Gotify.prototype, "send", async () => true);
+	const target = port => ({ id: 4, type: "gotify", active: true, url: `http://127.0.0.1:${port}`, token: "synthetic" });
+	const row = { cookie: "ltoken_v2=synthetic; ltuid_v2=1; ltmid_v2=synthetic", notesAlerts: { stamina: ["full"]}, allowedPlatforms: [4]};
+	const settings = {
+		platforms: [target(19000)],
+		crons: { whitelist: ["stamina"]},
+		accounts: [{ id: 1, type: "genshin", active: true, data: [row]}]
+	};
+	const current = await applyRuntime(settings);
+	const [{ instance }] = current.accounts;
+	const [account] = instance.accounts;
+	let close;
+	let beginClose;
+	const blocked = new Promise(resolve => {
+		close = resolve;
+	});
+	const entered = new Promise(resolve => {
+		beginClose = resolve;
+	});
+	t.mock.method(current.platforms[0].instance, "destroy", () => {
+		beginClose();
+		return blocked;
+	});
+
+	const duplicated = { ...settings, accounts: [{ ...settings.accounts[0], data: [row, row]}]};
+	await assert.rejects(applyRuntime(duplicated, current));
+	assert.equal(HoyoLab.list[0], instance);
+
+	const registration = smartNotes.registration(instance, account);
+	const replacement = applyRuntime({ ...settings, platforms: [target(19001)], accounts: [{ type: "genshin", active: false }]}, current);
+	try {
+		await entered;
+		assert.deepEqual(HoyoLab.list, []);
+		await smartNotes.observe(registration, {
+			stamina: { currentStamina: 200, maxStamina: 200, recoveryTime: 0 }, assets: {}
+		}, Date.now(), account.cookie);
+		assert.equal(send.mock.callCount(), 0);
+	}
+	finally {
+		close();
+		await replacement;
+	}
 });

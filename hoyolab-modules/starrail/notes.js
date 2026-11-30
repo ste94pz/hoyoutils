@@ -13,9 +13,9 @@ module.exports = class RealtimeNotes {
 		this.#color = options.color;
 	}
 
-	async notes (accountData) {
+	async notes (accountData, options) {
 		const assets = { logo: this.#logo, color: this.#color };
-		return await requestNotes(this.#instance, accountData, assets, saveSnapshot => this.#fetchNotes(accountData, saveSnapshot));
+		return await requestNotes(this.#instance, accountData, assets, saveSnapshot => this.#fetchNotes(accountData, saveSnapshot), options);
 	}
 
 	async #fetchNotes (accountData, saveSnapshot) {
@@ -64,6 +64,9 @@ module.exports = class RealtimeNotes {
 		}
 
 		const data = res.body.data;
+		if (!data || typeof data !== "object") {
+			return { success: false };
+		}
 
 		const stamina = {
 			currentStamina: data.current_stamina,
@@ -98,14 +101,16 @@ module.exports = class RealtimeNotes {
 			stamina,
 			dailies,
 			weeklies,
-			expedition: {
-				completed: data.expeditions.every(i => i.status.toLowerCase() === "finished"),
-				list: data.expeditions.map(i => ({
-					avatar: i.avatars,
-					status: i.status,
-					remaining_time: i.remaining_time
-				}))
-			}
+			expedition: Array.isArray(data.expeditions)
+				? {
+					completed: data.expeditions.every(i => typeof i?.status === "string" && i.status.toLowerCase() === "finished"),
+					list: data.expeditions.map(i => ({
+						avatar: i?.avatars,
+						status: i?.status,
+						remaining_time: i?.remaining_time
+					}))
+				}
+				: null
 		};
 
 		await saveSnapshot({ ...cacheMetadata, ...snapshot });

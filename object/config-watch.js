@@ -1,6 +1,7 @@
 const { existsSync, watch } = require("node:fs");
 const { basename, dirname, join } = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
+const { validateRuntime } = require("./runtime-config.js");
 const loadConfig = require("./config-secrets.js");
 const { journalName } = loadConfig;
 const macOS = process.platform === "darwin";
@@ -36,7 +37,7 @@ module.exports = function watchConfig (path, initial, apply, report) {
 					if (existsSync(journal)) {
 						continue;
 					}
-					const candidate = loadConfig(configPath, { reload: true });
+					const candidate = loadConfig(configPath, { reload: true, validate: validateRuntime });
 					if (!isDeepStrictEqual(candidate, current)) {
 						await apply(candidate);
 						current = candidate;

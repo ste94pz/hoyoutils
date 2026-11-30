@@ -1,14 +1,11 @@
+const { progress, countdown } = require("../../hoyolab-modules/notes-display.js");
 const { t } = require("../../localization/index.js");
 
 const getStaminaData = async (accounts, game) => {
 	const data = [];
 	for (const account of accounts) {
-		if (!account.stamina.check) {
-			continue;
-		}
-
 		const platform = app.HoyoLab.get(game);
-		const notes = await platform.notes(account);
+		const notes = await platform.notes(account, { fresh: true });
 		if (notes.success === false) {
 			continue;
 		}
@@ -26,12 +23,12 @@ const getStaminaData = async (accounts, game) => {
 const formatStaminaMessage = (data, discord = false) => {
 	let text = "";
 	for (const { uid, region, username, currentStamina, maxStamina, recoveryTime, reserveStamina } of data) {
-		const delta = app.Utils.formatTime(recoveryTime);
+		const delta = countdown(recoveryTime);
 		const fixedRegion = app.HoyoLab.getRegion(region);
 
 		const description = [
 			discord ? `\n\`\`\`yaml\n${username} (${uid}) - ${fixedRegion}\`\`\`` : `\n${username} (${uid}) - ${fixedRegion}`,
-			t `Current: ${Math.floor(currentStamina)}/${maxStamina}`,
+			t `Current: ${progress(currentStamina, maxStamina, Math.floor)}`,
 			t `Recovery Time: ${delta}`
 		];
 
@@ -98,12 +95,13 @@ module.exports = {
 				: { success: false, reply: message.replace(/nap/, "zenless") };
 		}
 
+		await interaction?.deferReply({ ephemeral: true });
 		const staminaData = await getStaminaData(accounts, game);
 
 		if (staminaData.length === 0) {
 			const message = t("No stamina data found for this type of account");
 			return interaction
-				? interaction.reply({ content: message, ephemeral: true })
+				? interaction.editReply({ content: message })
 				: { success: false, reply: message.replace(/nap/, "zenless") };
 		}
 
@@ -114,7 +112,7 @@ module.exports = {
 					description: formatStaminaMessage(staminaData, true)
 				}]
 			};
-			return await interaction.reply({ embeds: discordData.embeds, ephemeral: true });
+			return await interaction.editReply({ embeds: discordData.embeds });
 		}
 		else {
 			const text = formatStaminaMessage(staminaData);

@@ -5,7 +5,7 @@ const { assertWeeklyNotesRendering } = require("./helpers/notes-command.js");
 const { createNotesConsumers, notesKey, testStaminaNotesRace } = require("./helpers/notes-concurrency.js");
 const testNotesThreshold = require("./helpers/notes-threshold.js");
 const shopStatusCron = require("../crons/shop-status/index.js");
-const staminaCron = require("../crons/stamina/index.js");
+const { smartNotes } = require("../hoyolab-modules/smart-notes.js");
 const Zenless = require("../hoyolab-modules/zenless/index.js");
 const HoyoLab = require("../hoyolab-modules/template.js");
 const HoyoDate = require("../object/date.js");
@@ -121,7 +121,7 @@ for (const language of [undefined, "it-it"]) {
 		assert.equal(account.shop.check, true);
 		assert.equal(account.assets.logo, role.logo);
 		assert.equal(account.assets.notes, game.config.url.notes);
-		assert.equal(account.stamina.fired, false);
+		assert.deepEqual(account.notesAlerts.stamina, [{ unit: "count", value: 100 }]);
 		assert.equal(account.shop.fired, false);
 		const result = await game.notes(account);
 		assert.deepEqual(result, { success: true,
@@ -129,7 +129,7 @@ for (const language of [undefined, "it-it"]) {
 				cardSign: "Completed",
 				stamina: { currentStamina: 40, maxStamina: 240, recoveryTime: 72000 },
 				dailies: { task: 200, maxTask: 400 },
-				weeklies: { bounty: 0, bountyTotal: 0, surveyPoints: 0, surveyPointsTotal: 0 },
+				weeklies: { bounty: null, bountyTotal: null, surveyPoints: null, surveyPointsTotal: null },
 				weekliesPresence: { bounty: false, surveyPoints: false },
 				shop: { state: "Open" },
 				assets: { ...game.config.assets, logo: role.logo, color: 0xFF8300 }
@@ -309,23 +309,33 @@ test("Notes forwards the complete supplied cookie, including fields outside the 
 	assertRequest(requests[1], true, "en-us", account.cookie);
 });
 
-for (const [name, response, expected] of [
-	["null data", { body: { retcode: 0, data: null } }, { success: false, error: "No data received from API" }],
-	["null energy", dailyNote({ energy: null }), { success: false }],
-	["null vitality", dailyNote({ vitality: null }), { success: false }],
-	["missing energy", dailyNote({ energy: undefined }), { success: false }],
-	["missing vitality", dailyNote({ vitality: undefined }), { success: false }]
-]) {
-	test(`Notes rejects ${name} without cache writes`, async (t) => {
-		const { game, replies, requests, writes } = await setup(t);
-		replies.push(card(), response);
-		await game.login();
-		assert.deepEqual(await game.notes(game.accounts[0]), expected);
-		assert.equal(writes.length, 0);
-		assert.equal(requests.length, 2);
-		assertRequest(requests[1], true);
-	});
-}
+test("Notes rejects an entirely missing payload without cache writes", async t => {
+	const { game, replies, requests, writes } = await setup(t);
+	replies.push(card(), { body: { retcode: 0, data: null } });
+	await game.login();
+	assert.deepEqual(await game.notes(game.accounts[0]), { success: false, error: "No data received from API" });
+	assert.equal(writes.length, 0);
+	assert.equal(requests.length, 2);
+	assertRequest(requests[1], true);
+});
+
+test("Zenless keeps missing meter fields unknown and preserves available progress", async t => {
+	const { game, replies, writes } = await setup(t);
+	replies.push(card(), dailyNote({ energy: { progress: { max: 240 } }, vitality: undefined, card_sign: undefined }), dailyNote({ vitality: null }), dailyNote({ energy: null }));
+	await game.login();
+	const [account] = game.accounts;
+	const missing = await game.notes(account, { fresh: true });
+	assert.deepEqual(missing.data.stamina, { currentStamina: null, maxStamina: 240, recoveryTime: null });
+	assert.deepEqual(missing.data.dailies, { task: null, maxTask: null });
+	assert.equal(missing.data.cardSign, null);
+	assert.deepEqual(writes[0].value.stamina, missing.data.stamina);
+	const energyOnly = await game.notes(account, { fresh: true });
+	assert.equal(energyOnly.data.stamina.currentStamina, 40);
+	assert.deepEqual(energyOnly.data.dailies, { task: null, maxTask: null });
+	const vitalityOnly = await game.notes(account, { fresh: true });
+	assert.deepEqual(vitalityOnly.data.stamina, { currentStamina: null, maxStamina: null, recoveryTime: null });
+	assert.equal(vitalityOnly.data.dailies.task, 200);
+});
 
 test("Notes preserves a missing shop in the fresh response and cache hit", async (t) => {
 	const { game, replies, requests, writes } = await setup(t);
@@ -346,7 +356,7 @@ test("Notes preserves a missing shop in the fresh response and cache hit", async
 	assertRequest(requests[1], true);
 });
 
-test("Zenless Notes preserves weekly pair presence while keeping zero defaults for display", async (t) => {
+test("Zenless Notes preserves weekly pair presence and distinguishes missing values from zero", async (t) => {
 	const { game, replies, requests, writes, cache } = await setup(t);
 	replies.push(card(), dailyNote({
 		bounty_commission: { total: 3 },
@@ -357,9 +367,9 @@ test("Zenless Notes preserves weekly pair presence while keeping zero defaults f
 	}));
 	await game.login();
 	const [account] = game.accounts;
-	const expected = { bounty: 0, bountyTotal: 3, surveyPoints: 0, surveyPointsTotal: 0 };
-
 	for (const [fetchCount, present] of [[2, false], [3, true]]) {
+		const valueWhenPresent = present ? 0 : null;
+		const expected = { bounty: valueWhenPresent, bountyTotal: 3, surveyPoints: valueWhenPresent, surveyPointsTotal: valueWhenPresent };
 		const expectedPresence = { bounty: present, surveyPoints: present };
 		const fresh = await game.notes(account);
 		assert.equal(fresh.success, true);
@@ -459,7 +469,7 @@ for (const [platformId, shopState] of [[1, "Open"], [2, "Open"], [1, "Not availa
 		app.Platform = { get: () => ({ send: async message => sent.push(message) }) };
 		const context = { platform: { id: platformId } };
 		if (platformId === 1) {
-			context.interaction = { reply: async message => sent.push(message) };
+			context.interaction = { deferReply: async () => {}, editReply: async message => sent.push(message) };
 		}
 		await require("../commands/notes/index.js").run(context, "zzz");
 		assert.equal(sent.length, 1);
@@ -534,11 +544,13 @@ for (const refreshSucceeds of [true, false]) {
 	});
 }
 
-test("ZZZ Notes: Passport rotation during a manual fetch gives the stamina cron new credentials", { timeout: 5000 }, async (t) => {
+test("ZZZ Notes: Passport rotation during a manual fetch gives smart verification new credentials", { timeout: 5000 }, async (t) => {
 	const { game, requests, replies, cache, writes } = await setup(t, undefined, `${cookie}; stoken=synthetic-refresh`);
 	replies.push(card());
 	await game.login();
 	const { account, manualReplies, notifications, runManual, holdReply } = createNotesConsumers(game, replies);
+	smartNotes.configure([{ account, platform: game }]);
+	t.after(() => smartNotes.configure([]));
 	const manualReply = holdReply(dailyNote());
 	const manual = runManual();
 	await manualReply.started;
@@ -548,13 +560,14 @@ test("ZZZ Notes: Passport rotation during a manual fetch gives the stamina cron 
 	assert.equal(requests[2].method, "POST");
 	assert.equal(requests[2].url.pathname, "/account/ma-passport/token/getBySToken");
 	const cronReply = holdReply(noteWithStamina(110));
-	const cron = staminaCron.code();
+	const cron = game.notes(account, { fresh: true });
 	await cronReply.started;
 	assert.equal(requests.length, 4);
 	assertRequest(requests[1], true);
 	assertRequest(requests[3], true, "en-us", rotatedCookie);
 	cronReply.release();
 	await cron;
+	await smartNotes.drain();
 	assert.equal(manualReplies.length, 0);
 	assert.equal(notifications.length, 1);
 	assert.equal(notifications[0].options.notificationType, "stamina");
@@ -567,80 +580,31 @@ test("ZZZ Notes: Passport rotation during a manual fetch gives the stamina cron 
 	assert.equal(requests.length, 4);
 });
 
-test("ZZZ Notes: shop cron invalidation prevents an in-flight manual fetch from repopulating the cache", { timeout: 5000 }, async (t) => {
-	const { game, requests, replies, cache, writes } = await setup(t);
-	replies.push(card(), noteWithStamina(100));
-	await game.login();
-	const { account, manualReplies, notifications, runManual, holdReply } = createNotesConsumers(game, replies);
-	await game.notes(account);
-
-	const manualReply = holdReply(dailyNote());
-	const shopReply = holdReply(dailyNote({ vhs_sale: { sale_state: "SaleStateDone" } }));
-	const manual = runManual();
-	await manualReply.started;
-	assert.equal(cache.get(notesKey(account)).stamina.currentStamina, 100);
-
-	const cron = shopStatusCron.code();
-	await shopReply.started;
-	assert.equal(cache.has(notesKey(account)), false);
-	assert.equal(requests.length, 4); // Login, seed, manual request and forced refresh.
-	assertRequest(requests[2], true);
-	assertRequest(requests[3], true);
-	assert.deepEqual(requests[2], requests[3]);
-
-	const priorWriteCount = writes.length;
-	manualReply.release();
-	await manual;
-	assert.equal(cache.has(notesKey(account)), false);
-	assert.equal(manualReplies.length, 1);
-	assert.equal(manualReplies[0].embeds[0].fields.find(field => field.name === "Shop Status").value, "Open");
-	assert.equal(notifications.length, 0);
-
-	shopReply.release();
-	await cron;
-	assert.deepEqual(writes.slice(priorWriteCount).map(entry => entry.value.shop.state), ["Finished"]);
-	assert.equal(cache.get(notesKey(account)).shop.state, "Finished");
-	assert.equal(account.shop.fired, true);
-	assert.equal(notifications.length, 1);
-	assert.equal(notifications[0].options.notificationType, "shopStatus");
-	assert.equal(requests.length, 4);
-});
-
-test("ZZZ Notes: a manual miss after shop invalidation can finish before the forced fetch", { timeout: 5000 }, async (t) => {
+test("ZZZ Notes: a shop refresh and a manual command share a fresh response", { timeout: 5000 }, async t => {
 	const { game, requests, replies, cache, writes } = await setup(t);
 	replies.push(card(), dailyNote());
 	await game.login();
 	const { account, manualReplies, notifications, runManual, holdReply } = createNotesConsumers(game, replies);
 	await game.notes(account);
-	const shopReply = holdReply(dailyNote({ vhs_sale: { sale_state: "SaleStateDone" } }));
-	const manualReply = holdReply(dailyNote());
+	const response = holdReply(dailyNote({ vhs_sale: { sale_state: "SaleStateDone" } }));
 	const cron = shopStatusCron.code();
-	await shopReply.started;
-	assert.equal(cache.has(notesKey(account)), false);
-	const manual = runManual();
-	await manualReply.started;
-	assert.equal(requests.length, 4);
-	assertRequest(requests[2], true);
-	assert.deepEqual(requests[2], requests[3]);
-
-	manualReply.release();
-	await manual;
-	assert.equal(manualReplies[0].embeds[0].fields.find(field => field.name === "Shop Status").value, "Open");
-	assert.equal(notifications.length, 0);
-	shopReply.release();
-	await cron;
-	assert.equal(account.shop.fired, true);
-	assert.equal(notifications.length, 1);
-	assert.equal(notifications[0].options.notificationType, "shopStatus");
-	assert.deepEqual(writes.map(entry => entry.value.shop.state), ["Open", "Open"]);
+	await response.started;
 	assert.equal(cache.get(notesKey(account)).shop.state, "Open");
-	assert.equal(requests.length, 4);
+	const manual = runManual();
+	response.release();
+	await Promise.all([cron, manual]);
+	assert.equal(requests.length, 3);
+	assertRequest(requests[2], true);
+	assert.equal(manualReplies[0].embeds[0].fields.find(field => field.name === "Shop Status").value, "Finished");
+	assert.equal(account.shop.fired, true);
+	assert.deepEqual(notifications.map(({ options }) => options.notificationType), ["shopStatus"]);
+	assert.deepEqual(writes.map(entry => entry.value.shop.state), ["Open", "Finished"]);
 });
 
 test("ZZZ Notes: shop refresh affects only the selected region when role IDs match", { timeout: 5000 }, async t => {
 	const { game, requests, replies, cache } = await setup(t);
 	game.data[0].shopStatus = false;
-	game.data.push({ ...game.data[0], shopStatus: true, stamina: { ...game.data[0].stamina, threshold: 150 } });
+	game.data.push({ ...game.data[0], shopStatus: true, notesCacheThreshold: 150 });
 	replies.push(card(), card([{ ...role, region: "prod_gf_jp" }]), noteWithStamina(65), noteWithStamina(110));
 	await game.login();
 	const [europe, asia] = game.accounts;
@@ -660,7 +624,7 @@ test("ZZZ Notes: shop refresh affects only the selected region when role IDs mat
 	const refreshed = holdReply(dailyNote({ vhs_sale: { sale_state: "SaleStateDone" } }));
 	const cron = shopStatusCron.code();
 	await refreshed.started;
-	assert.equal(cache.has(notesKey(asia)), false);
+	assert.equal(cache.get(notesKey(asia)).shop.state, "Open");
 	assert.equal(cache.get(notesKey(europe)).stamina.currentStamina, 65);
 	assert.equal(requests[4].url.searchParams.get("server"), asia.region);
 
