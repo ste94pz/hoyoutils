@@ -3,10 +3,13 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>HoYoUtils Configurator</title>
+    <title data-i18n="HoYoUtils Configurator">HoYoUtils Configurator</title>
     <link rel="stylesheet" href="/editor.css">
     <link rel="stylesheet" href="/guided.css">
     <script src="/vendor/json5.js" defer></script>
+    <script src="/localization/index.js" defer></script>
+    <script src="/setup/config/catalogs.js" defer></script>
+    <script src="/setup/config/localization.js" defer></script>
     <script src="/config-session.js" defer></script>
     <script src="/guided-fields.js" defer></script>
     <script src="/guided.js" defer></script>
@@ -14,52 +17,52 @@
 <body>
     <main>
         <header>
-            <h1>HoYoUtils Configurator</h1>
-            <a class="action" href="/editor">Open JSON5 editor</a>
+            <h1 data-i18n="HoYoUtils Configurator">HoYoUtils Configurator</h1>
+            <a class="action" href="/editor" data-i18n="Open JSON5 editor">Open JSON5 editor</a>
         </header>
         <form id="guided" novalidate>
             <div class="save-bar">
                 <div class="actions">
-                    <button id="save" type="submit" disabled>Save configuration</button>
-                    <button id="reload" type="button" disabled>Reload files</button>
+                    <button id="save" type="submit" disabled data-i18n="Save configuration">Save configuration</button>
+                    <button id="reload" type="button" disabled data-i18n="Reload files">Reload files</button>
                 </div>
-                <p id="status" role="status">Loading settings…</p>
+                <p id="status" role="status" data-i18n="Loading settings…">Loading settings…</p>
             </div>
             <fieldset id="settings" disabled>
-                <nav aria-label="Configuration sections">
-                    <button type="button" data-panel="general" aria-pressed="true">General</button>
-                    <button type="button" data-panel="accounts" aria-pressed="false">Game accounts</button>
-                    <button type="button" data-panel="platforms" aria-pressed="false">Notifications</button>
-                    <button type="button" data-panel="schedules" aria-pressed="false">Schedules</button>
-                    <button type="button" data-panel="credentials" aria-pressed="false">Credentials</button>
+                <nav aria-label="Configuration sections" data-i18n-label="Configuration sections">
+                    <button type="button" data-panel="general" aria-pressed="true" data-i18n="General">General</button>
+                    <button type="button" data-panel="accounts" aria-pressed="false" data-i18n="Game accounts">Game accounts</button>
+                    <button type="button" data-panel="platforms" aria-pressed="false" data-i18n="Notifications">Notifications</button>
+                    <button type="button" data-panel="schedules" aria-pressed="false" data-i18n="Schedules">Schedules</button>
+                    <button type="button" data-panel="credentials" aria-pressed="false" data-i18n="Credentials">Credentials</button>
                 </nav>
                 <section id="general" aria-labelledby="general-title">
-                    <h2 id="general-title">General settings</h2>
+                    <h2 id="general-title" data-i18n="General settings">General settings</h2>
                     <div id="general-fields"></div>
                 </section>
                 <section id="accounts" aria-labelledby="accounts-title" hidden>
-                    <h2 id="accounts-title">Game accounts</h2>
-                    <p>Add an account under its game. Assign a saved HoYoLAB cookie from Credentials.</p>
+                    <h2 id="accounts-title" data-i18n="Game accounts">Game accounts</h2>
+                    <p data-i18n="Add an account under its game. Assign a saved HoYoLAB cookie from Credentials.">Add an account under its game. Assign a saved HoYoLAB cookie from Credentials.</p>
                     <div id="accounts-fields"></div>
                 </section>
                 <section id="platforms" aria-labelledby="platforms-title" hidden>
-                    <h2 id="platforms-title">Notification platforms</h2>
-                    <p>Add a platform and enter its token or webhook URL in Credentials. Account routing uses the platform ID.</p>
+                    <h2 id="platforms-title" data-i18n="Notification platforms">Notification platforms</h2>
+                    <p data-i18n="Add a platform and enter its token or webhook URL in Credentials. Account routing uses the platform ID.">Add a platform and enter its token or webhook URL in Credentials. Account routing uses the platform ID.</p>
                     <div id="platforms-fields"></div>
                 </section>
                 <section id="schedules" aria-labelledby="schedules-title" hidden>
-                    <h2 id="schedules-title">Schedules</h2>
-                    <p>Set fixed cron expressions, randomized intervals or daily windows for supported jobs.</p>
+                    <h2 id="schedules-title" data-i18n="Schedules">Schedules</h2>
+                    <p data-i18n="Set fixed cron expressions, randomized intervals or daily windows for supported jobs.">Set fixed cron expressions, randomized intervals or daily windows for supported jobs.</p>
                     <div id="schedules-fields"></div>
                 </section>
                 <section id="credentials" aria-labelledby="credentials-title" hidden>
-                    <h2 id="credentials-title">Credentials</h2>
-                    <p>Save HoYoLAB cookies under a name so they can be reused across games. Platform credentials are linked by ID.</p>
+                    <h2 id="credentials-title" data-i18n="Credentials">Credentials</h2>
+                    <p data-i18n="Save HoYoLAB cookies under a name so they can be reused across games. Platform credentials are linked by ID.">Save HoYoLAB cookies under a name so they can be reused across games. Platform credentials are linked by ID.</p>
                     <div id="credentials-fields"></div>
                 </section>
             </fieldset>
         </form>
-        <p class="portable"><a href="/setup/config/index.html">Import and export portable configuration files</a></p>
+        <p class="portable"><a href="/setup/config/index.html" data-i18n="Import and export portable configuration files">Import and export portable configuration files</a></p>
     </main>
 </body>
 </html>

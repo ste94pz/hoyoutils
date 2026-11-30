@@ -57,6 +57,12 @@ test("the web configurator creates split files, edits text losslessly and reject
 	assert.equal(editor.status, 200);
 	assert.match(await editor.text(), /<textarea id="config"[\s\S]+<textarea id="secrets"/u);
 	assert.equal((await fetch(`${origin}/vendor/json5.js`)).status, 200);
+	for (const script of ["/localization/index.js", "/localization/it.js", "/setup/config/catalogs.js", "/setup/config/localization.js"]) {
+		const response = await fetch(`${origin}${script}`);
+		assert.equal(response.status, 200, script);
+		assert.match(response.headers.get("content-type"), /^application\/javascript/u);
+		await response.arrayBuffer();
+	}
 	assert.equal((await fetch(`${origin}/api/config`)).status, 401);
 	assert.equal((await fetch(`${origin}/api/config/template`)).status, 401);
 	const template = await api(undefined, {}, "/api/config/template");

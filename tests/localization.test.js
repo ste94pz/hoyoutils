@@ -98,9 +98,14 @@ test("language files are discovered by filename and preserve placeholders", () =
 		visit(parseSync(fs.readFileSync(file, "utf8"), { configFile: false, babelrc: false }));
 	}
 	const cheerio = require("cheerio");
-	const $ = cheerio.load(fs.readFileSync(path.join(root, "setup/config/index.html"), "utf8"));
-	for (const element of $("[data-i18n]").toArray()) {
-		assert.ok(Object.hasOwn(italian.messages, $(element).attr("data-i18n")), $(element).attr("data-i18n"));
+	for (const file of ["setup/config/index.html", "setup/guided.html", "setup/editor.html"]) {
+		const $ = cheerio.load(fs.readFileSync(path.join(root, file), "utf8"));
+		for (const attribute of ["data-i18n", "data-i18n-label"]) {
+			for (const element of $(`[${attribute}]`).toArray()) {
+				const source = $(element).attr(attribute);
+				assert.ok(Object.hasOwn(italian.messages, source), `${file}: ${source}`);
+			}
+		}
 	}
 });
 
@@ -281,13 +286,17 @@ test("setup language switches marked text safely without changing input values",
 	const dynamicTitle = { dataset: {}, textContent: "" };
 	const localeInput = { value: "it-it" };
 	const cookieInput = { value: "Status <b>untouched</b>" };
+	const control = {
+		dataset: { i18nLabel: "Credentials" },
+		setAttribute (name, value) { this[name] = value; }
+	};
 	const runtime = { context: null };
 	const requestedCatalogs = [];
 	const document = {
 		baseURI: "file:///setup/config/index.html",
 		documentElement: {},
 		getElementById: () => localeInput,
-		querySelectorAll: () => [label, dynamicTitle],
+		querySelectorAll: selector => selector === "[data-i18n]" ? [label, dynamicTitle] : [control],
 		createElement: () => ({ remove () {} }),
 		head: {
 			appendChild: script => {
@@ -319,6 +328,7 @@ test("setup language switches marked text safely without changing input values",
 	await context.updateLanguage();
 	assert.equal(label.textContent, "Lingua del software e di HoYoLAB:");
 	assert.equal(dynamicTitle.textContent, "Account Genshin Impact 2");
+	assert.equal(control["aria-label"], "Credenziali");
 	assert.ok(requestedCatalogs[0].endsWith("/it.js"));
 	assert.equal(requestedCatalogs.length, 1);
 	assert.ok(requestedCatalogs.some(url => url.endsWith("/it.js")));
@@ -337,8 +347,9 @@ test("setup language switches marked text safely without changing input values",
 	assert.equal(label.textContent, "Lingua del software e di HoYoLAB:");
 	assert.equal(document.documentElement.lang, "it-IT");
 	localeInput.value = "ja-jp";
-	await context.updateLanguage();
+	await context.localizePage(localeInput.value);
 	assert.equal(document.documentElement.lang, "en-US");
+	assert.equal(control["aria-label"], "Credentials");
 	assert.equal(label.textContent, "Application and HoYoLAB language:");
 	assert.equal(dynamicTitle.textContent, "Genshin Impact accounts 2");
 	assert.equal(requestedCatalogs.length, requestsBeforeFallback);
@@ -475,7 +486,7 @@ test("failed listed catalogs fall back safely and stale language loads cannot ov
 		baseURI: "file:///setup/config/index.html",
 		documentElement: {},
 		getElementById: () => input,
-		querySelectorAll: () => [label],
+		querySelectorAll: selector => selector === "[data-i18n]" ? [label] : [],
 		createElement: () => ({ remove () {} }),
 		head: { appendChild: script => pending.push(script) }
 	};

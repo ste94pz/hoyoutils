@@ -45,7 +45,7 @@ Do not edit `index.js`, the setup generator, or application modules. Node.js
 loads the catalog by filename. Run `npm run localization:index` after adding,
 removing, or renaming a catalog to refresh `setup/config/catalogs.js`; include
 that generated file with your change. The index is also refreshed automatically
-by `npm test` and `npm run setup`. Directly opening the HTML page
+by `npm test`. Directly opening the HTML page
 uses the checked-in index. The setup generator loads only listed files when its
 language field changes. Google Apps Script cannot load repository files
 dynamically, so copy the shared formatter and the desired catalog into the Apps
@@ -66,10 +66,12 @@ interpolated into a message are never translated automatically. Keep protocol
 identifiers, cache states, configuration keys and matching strings unchanged;
 translate known states and categories only when displaying them.
 
-The configuration page shares this catalog. Mark text-only elements with
-`data-i18n="English source"`; dynamic labels use `setLocalizedText`. Translation
-uses `textContent`, never HTML, and leaves form values unchanged. Keep English
-fallback text in the HTML. Public documentation remains in English.
+The local configurator and portable generator share this catalog. Mark
+text-only elements with `data-i18n="English source"` and accessible names with
+`data-i18n-label`. Use `setLocalizedText` for text that persists across language
+changes. Translation uses `textContent` for visible labels and leaves form
+values unchanged. Keep English fallback text in the HTML. Public documentation
+remains in English.
 
 Run `npm test` and `npm run lint` after changing messages. The tests discover
 every language file automatically and check its metadata and placeholder parity.

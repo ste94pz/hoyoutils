@@ -1,6 +1,8 @@
 /* eslint-env browser */
+/* global HoyoLabI18n */
 
 (function () {
+	const { t } = HoyoLabI18n;
 	const names = {
 		honkai: "Honkai Impact 3rd",
 		termis: "Tears of Themis",
@@ -45,10 +47,55 @@
 		blacklist: "Exclude these jobs",
 		expression: "Cron expression",
 		dailiesReminderTimeZone: "Daily reminder time zone",
-		priorities: "Per-notification priorities"
+		priorities: "Per-notification priorities",
+		language: "Language",
+		testNotification: "Test notification",
+		enabled: "Enabled",
+		notifications: "Notifications",
+		checkIn: "Check-in",
+		accounts: "Game accounts",
+		platforms: "Notification platforms",
+		crons: "Schedules",
+		type: "Type",
+		mode: "Mode",
+		webhook: "Webhook",
+		host: "Host",
+		port: "Port",
+		disableNotification: "Silent notifications",
+		priority: "Priority",
+		codeRedeem: "Code redemption",
+		dailiesReminderHour: "Daily reminder hour",
+		dailiesReminderMinute: "Daily reminder minute",
+		expedition: "Expedition",
+		mimoRestock: "Mimo restock",
+		mimoJitter: "Mimo random delay",
+		hilichurl: "Hilichurl Workshop",
+		hilichurlJitter: "Hilichurl random delay",
+		missedCheckIn: "Missed check-in",
+		realmCurrency: "Realm currency",
+		shopStatus: "Video store status",
+		stamina: "Stamina",
+		character: "Character",
+		redeemCode: "Redeem codes",
+		realm: "Serenitea Pot",
+		check: "Check",
+		persistent: "Repeat notifications",
+		threshold: "Threshold",
+		redeem: "Redeem",
+		bindCharacter: "Allow character binding",
+		category: "Category",
+		mentionOnSuccess: "Mention on success",
+		lottery: "Lottery",
+		reservePoints: "Points to reserve",
+		redeemDraw: "Redeem lottery codes",
+		cookie: "HoYoLAB cookie",
+		token: "Token",
+		dailies: "Daily activities",
+		weeklies: "Weekly activities",
+		howlScratchCard: "Howl's Scratch Card"
 	};
 	const hints = {
-		language: "Lowercase locale for HoYoUtils and HoYoLAB, such as en-us or it-it.",
+		language: "Locale for HoYoUtils and HoYoLAB, such as en-us or it-it. Save to update the editor language.",
 		allowedPlatforms: "Null sends to all platforms. An empty list sends to none. Otherwise add platform IDs.",
 		dailiesReminderTimeZone: "Enter an IANA time zone, such as Europe/Rome. Null uses the game server time.",
 		character: "Enter both the UID and server region of the character to use.",
@@ -63,6 +110,29 @@
 		"platforms.*.mode": ["polling", "webhook"],
 		"crons.*.mode": ["cron", "interval", "daily-window"],
 		"accounts.*.data.*.mimo.shopPolicy.*.mode": ["always", "conditional", "never"]
+	};
+	const optionLabels = {
+		error: "Error",
+		warn: "Warning",
+		info: "Info",
+		http: "HTTP",
+		verbose: "Verbose",
+		debug: "Debug",
+		silly: "Silly",
+		premiumCurrency: "Premium currency",
+		gameMaterials: "Game materials",
+		hoyolabCosmetics: "HoYoLAB cosmetics",
+		all: "All results",
+		failures: "Failures only",
+		none: "None",
+		polling: "Polling",
+		webhook: "Webhook",
+		cron: "Cron",
+		interval: "Randomized interval",
+		"daily-window": "Daily window",
+		always: "Always",
+		conditional: "Conditional",
+		never: "Never"
 	};
 	const scheduleDefaults = {
 		cron: { expression: "0 0 0 * * *" },
@@ -89,9 +159,12 @@
 		gotify: { token: "" } };
 	const types = { Text: "", Number: 0, "Yes / no": false, Group: {}, List: [], Null: null };
 	const isGroup = value => value !== null && typeof value === "object" && !Array.isArray(value);
-	const title = key => ownValue(labels, key) ?? (key ? key.replace(/([a-z])([A-Z])/gu, "$1 $2").replace(/^./u, s => s.toUpperCase()) : "Unnamed setting");
 	const pathKey = path => path.map(key => typeof key === "number" ? "*" : key).join(".");
 	const ownValue = (object, key) => Object.hasOwn(object ?? {}, key) ? object[key] : undefined;
+	const displayName = (labels, key) => Object.hasOwn(labels, key) ? t(labels[key]) : key;
+	const title = key => ownValue(labels, key)
+		? t(labels[key])
+		: key.replace(/([a-z])([A-Z])/gu, "$1 $2").replace(/^./u, s => s.toUpperCase());
 	const put = (object, key, value) => Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
 
 	function cleanTemplate (sample) {
@@ -126,7 +199,7 @@
 	}
 
 	function button (text, action, label) {
-		const node = element("button", "", text);
+		const node = element("button", "", t(text));
 		node.type = "button";
 		if (label) {
 			node.setAttribute("aria-label", label);
@@ -185,11 +258,15 @@
 
 			function caption (key, path) {
 				if (path.length === 1 && path[0] === "secrets" && key === "platforms") {
-					return "Platform credentials";
+					return t("Platform credentials");
 				}
 				if (pathKey(path) === "secrets.platforms") {
 					const platform = platforms.find(entry => String(entry?.id) === key);
-					return `${ownValue(names, platform?.type) ?? "Platform"} #${key}`;
+					const name = typeof platform?.type === "string" ? displayName(names, platform.type) : t("Platform");
+					return t `${name} #${key}`;
+				}
+				if (pathKey(path) === "secrets.cookies") {
+					return key;
 				}
 				return title(key);
 			}
@@ -204,7 +281,10 @@
 				if (typeof value === "string" && (optionValues || cookie)) {
 					const options = optionValues ?? cookieNames;
 					const values = [...new Set([...options, value])];
-					const control = select(label, values.map(item => [item, (registry && ownValue(names, item)) || item || "Choose a saved cookie"]));
+					const captions = registry ? names : optionLabels;
+					const control = select(label, values.map(item => [
+						item, optionValues?.includes(item) ? displayName(captions, item) : item || t("Choose a saved cookie")
+					]));
 					control.value = value;
 					control.addEventListener("change", () => change(control.value));
 					return control;
@@ -241,7 +321,7 @@
 						change(parsed);
 					}
 					catch {
-						control.setCustomValidity("Enter a number.");
+						control.setCustomValidity(t("Enter a number."));
 					}
 				});
 				if (!masked) {
@@ -250,9 +330,9 @@
 				const wrapper = element("span", "actions value");
 				const reveal = button("Show", () => {
 					control.type = control.type === "password" ? "text" : "password";
-					reveal.textContent = control.type === "password" ? "Show" : "Hide";
+					reveal.textContent = control.type === "password" ? t("Show") : t("Hide");
 					reveal.setAttribute("aria-pressed", String(control.type === "text"));
-				}, `Show or hide ${label}`);
+				}, t `Show or hide ${label}`);
 				reveal.setAttribute("aria-pressed", "false");
 				wrapper.append(control, reveal);
 				return wrapper;
@@ -271,7 +351,7 @@
 				const content = element("div", grouped ? "setting-body" : "field-value");
 				control.append(content);
 				if (ownValue(hints, key) && (key !== "id" || path[0] === "platforms")) {
-					content.append(element("small", "hint", hints[key]));
+					content.append(element("small", "hint", t(hints[key])));
 				}
 				if (Array.isArray(value)) {
 					list(content, value, expected, path);
@@ -281,10 +361,10 @@
 				}
 				else if (value === null) {
 					const alternatives = { character: { uid: "", region: "" }, allowedPlatforms: []};
-					content.append(element("span", "hint", "Null (default)"), button("Set value", () => {
+					content.append(element("span", "hint", t("Null (default)")), button("Set value", () => {
 						change(structuredClone(ownValue(alternatives, key) ?? ""));
 						redraw(path);
-					}, `Set ${label}`));
+					}, t `Set ${label}`));
 				}
 				else {
 					content.append(scalar(value, key, path, label, onMode ?? change));
@@ -302,10 +382,11 @@
 					return;
 				}
 				const row = element("div", "actions add-row");
-				const options = select(label, entries.map(([name, text]) => [name, text]), label);
+				const caption = t(label);
+				const options = select(caption, entries, caption);
 				const insert = button("Add", () => {
 					redraw(add(options.value));
-				}, label);
+				}, caption);
 				insert.disabled = true;
 				options.addEventListener("change", () => {
 					insert.disabled = !options.value;
@@ -317,12 +398,12 @@
 			function custom (target, value, path) {
 				const cookieMap = pathKey(path) === "secrets.cookies";
 				const detail = element("details", "custom");
-				detail.append(element("summary", "", cookieMap ? "Add a HoYoLAB cookie" : "Add a custom setting"));
+				detail.append(element("summary", "", cookieMap ? t("Add a HoYoLAB cookie") : t("Add a custom setting")));
 				const row = element("div", "actions add-row");
 				const key = element("input");
-				key.placeholder = cookieMap ? "Cookie name" : "Setting name";
+				key.placeholder = cookieMap ? t("Cookie name") : t("Setting name");
 				key.setAttribute("aria-label", key.placeholder);
-				const options = select("Value type", Object.keys(types).map(type => [type, type]));
+				const options = select(t("Value type"), Object.keys(types).map(type => [type, t(type)]));
 				const insert = button("Add", () => {
 					const name = key.value.trim();
 					if (!name || Object.hasOwn(value, name)) {
@@ -330,7 +411,7 @@
 					}
 					put(value, name, structuredClone(types[options.value]));
 					redraw();
-				}, cookieMap ? "Add cookie" : "Add custom setting");
+				}, cookieMap ? t("Add cookie") : t("Add custom setting"));
 				insert.disabled = true;
 				key.addEventListener("input", () => {
 					insert.disabled = !key.value.trim() || Object.hasOwn(value, key.value.trim());
@@ -354,18 +435,18 @@
 					const actions = [button("Remove", () => {
 						delete value[key];
 						redraw();
-					}, `Remove ${label}`)];
+					}, t `Remove ${label}`)];
 					if (ownValue(fields, key) === null && value[key] !== null) {
 						actions.unshift(button("Set to null", () => {
 							change(null);
 							redraw();
-						}, `Set ${label} to null`));
+						}, t `Set ${label} to null`));
 					}
 					if (typeof value[key] === "string" && path[0] === "crons" && isGroup(fields[key])) {
 						actions.unshift(button("Change schedule mode", () => {
 							change({ mode: "cron", expression: value[key] || fields[key].expression });
 							redraw([...path, key]);
-						}, `Change ${label} schedule mode`));
+						}, t `Change ${label} schedule mode`));
 					}
 					const onMode = schedule && key === "mode"
 						? next => {
@@ -407,18 +488,19 @@
 						redraw();
 					};
 					const registryName = isGroup(value) && registry
-						? ownValue(names, value.type) ?? (typeof value.type === "string" ? value.type : "Definition")
+						? (typeof value.type === "string" ? displayName(names, value.type) : t("Definition"))
 						: undefined;
-					const label = registryName
-						? `${registryName}${key === "platforms" ? ` #${value.id ?? index + 1}` : ""}`
-						: `${key === "data" ? "Account" : "Item"} ${index + 1}`;
+					let label = key === "data" ? t `Account ${index + 1}` : t `Item ${index + 1}`;
+					if (registryName) {
+						label = key === "platforms" ? t `${registryName} #${value.id ?? index + 1}` : registryName;
+					}
 					const actions = [
-						button("↑", () => move(-1), `Move ${label} up`),
-						button("↓", () => move(1), `Move ${label} down`),
+						button("↑", () => move(-1), t `Move ${label} up`),
+						button("↓", () => move(1), t `Move ${label} down`),
 						button("Remove", () => {
 							items.splice(index, 1);
 							redraw();
-						}, `Remove ${label}`)
+						}, t `Remove ${label}`)
 					];
 					actions[0].disabled = index === 0;
 					actions[1].disabled = index === items.length - 1;
@@ -426,7 +508,7 @@
 					target.append(renderField({ value, expected, key: "", label, path: [...path, index], change, actions }));
 				}
 				if (registry) {
-					appendChoice(target, key === "accounts" ? "Add a game" : "Add a platform", templates.map(entry => [entry.type, names[entry.type]]), type => {
+					appendChoice(target, key === "accounts" ? "Add a game" : "Add a platform", templates.map(entry => [entry.type, displayName(names, entry.type)]), type => {
 						const entry = structuredClone(templates.find(item => item.type === type));
 						const ids = new Set(items.map(item => item?.id));
 						while (ids.has(entry.id)) {
@@ -447,7 +529,7 @@
 					}));
 				}
 				else {
-					appendChoice(target, "Add an item", Object.keys(types).map(type => [type, type]), type => {
+					appendChoice(target, "Add an item", Object.keys(types).map(type => [type, t(type)]), type => {
 						items.push(structuredClone(types[type]));
 					});
 				}
@@ -462,7 +544,8 @@
 					object(panels.general, config, template, [], { include: key => !sections.includes(key) });
 					for (const [key, panel] of [["accounts", "accounts"], ["platforms", "platforms"], ["crons", "schedules"]]) {
 						if (!Object.hasOwn(config, key)) {
-							panels[panel].append(button(`Add ${title(key)}`, () => {
+							const addSection = { accounts: "Add game accounts", platforms: "Add notification platforms", crons: "Add schedules" };
+							panels[panel].append(button(addSection[key], () => {
 								put(config, key, key === "crons" ? {} : []);
 								redraw();
 							}));

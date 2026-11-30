@@ -44,11 +44,13 @@ function localizeForm (root = document) {
 		const values = JSON.parse(element.dataset.i18nValues || "[]");
 		element.textContent = HoyoLabI18n.t(element.dataset.i18n, ...values);
 	}
+	for (const element of root.querySelectorAll("[data-i18n-label]")) {
+		element.setAttribute("aria-label", HoyoLabI18n.t(element.dataset.i18nLabel));
+	}
 }
 
-globalThis.updateLanguage = async function () {
+globalThis.localizePage = async function (language) {
 	const sequence = ++languageUpdate;
-	const language = document.getElementById("language").value;
 	HoyoLabI18n.setLanguage(language);
 	await ensureCatalog(language);
 	if (sequence !== languageUpdate) {
@@ -58,3 +60,5 @@ globalThis.updateLanguage = async function () {
 	document.documentElement.lang = HoyoLabI18n.getLocale();
 	localizeForm();
 };
+
+globalThis.updateLanguage = () => globalThis.localizePage(document.getElementById("language").value);

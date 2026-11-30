@@ -1,7 +1,8 @@
 /* eslint-env browser */
-/* global configSession, guidedFields */
+/* global configSession, guidedFields, localizePage, setLocalizedText, HoyoLabI18n */
 
 (function () {
+	const { t } = HoyoLabI18n;
 	const form = document.getElementById("guided");
 	const settings = document.getElementById("settings");
 	const save = document.getElementById("save");
@@ -19,7 +20,7 @@
 	let baseline;
 
 	function report (message, error = false) {
-		status.textContent = message;
+		setLocalizedText(status, message);
 		status.toggleAttribute("data-error", error);
 	}
 
@@ -54,10 +55,11 @@
 		return parsed;
 	}
 
-	function populate (loaded) {
+	async function populate (loaded) {
 		snapshot = loaded;
 		try {
 			config = parse(loaded.config, fields.initial);
+			await localizePage(loaded.config === null ? navigator.language : config.language);
 			secrets = parse(loaded.secrets, { cookies: {}, platforms: {} });
 		}
 		catch {
@@ -99,7 +101,7 @@
 				const template = await configSession.template();
 				fields = guidedFields.create(globalThis.JSON5.parse(template.config));
 			}
-			populate(await configSession.files(changes));
+			await populate(await configSession.files(changes));
 			report(changes
 				? "Saved. Check the running service log for the reload result."
 				: (snapshot.config === null ? "Choose your settings, then save to create the configuration." : "Loaded configuration files."));
@@ -141,7 +143,7 @@
 		void update(draft());
 	});
 	reload.addEventListener("click", () => {
-		if (!dirty() || window.confirm("Reload both files and discard your edits?")) {
+		if (!dirty() || window.confirm(t("Reload both files and discard your edits?"))) {
 			void update();
 		}
 	});
@@ -150,5 +152,5 @@
 			event.preventDefault();
 		}
 	});
-	void update();
+	void localizePage(navigator.language).then(() => update());
 })();

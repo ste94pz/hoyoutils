@@ -3,8 +3,12 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>HoYoUtils Configurator</title>
+    <title data-i18n="HoYoUtils Configurator">HoYoUtils Configurator</title>
     <link rel="stylesheet" href="/editor.css">
+    <script src="/localization/index.js" defer></script>
+    <script src="/setup/config/catalogs.js" defer></script>
+    <script src="/setup/config/localization.js" defer></script>
+    <script src="/vendor/json5.js" defer></script>
     <script src="/config-session.js" defer></script>
     <script src="/editor.js" defer></script>
 </head>
@@ -12,33 +16,33 @@
     <main>
         <header>
             <div>
-                <h1>HoYoUtils JSON5 Editor</h1>
-                <p>Edit the files used by your HoYoUtils instance.</p>
+                <h1 data-i18n="HoYoUtils JSON5 Editor">HoYoUtils JSON5 Editor</h1>
+                <p data-i18n="Edit the files used by your HoYoUtils instance.">Edit the files used by your HoYoUtils instance.</p>
             </div>
-            <a href="/">Open guided editor</a>
+            <a href="/" data-i18n="Open guided editor">Open guided editor</a>
         </header>
         <form id="editor">
             <div class="files">
                 <section>
-                    <label for="config">Configuration <code>JSON5</code></label>
-                    <p>Accounts, notification platforms, schedules and general settings.</p>
+                    <label for="config"><span data-i18n="Configuration">Configuration</span> <code>JSON5</code></label>
+                    <p data-i18n="Accounts, notification platforms, schedules and general settings.">Accounts, notification platforms, schedules and general settings.</p>
                     <textarea id="config" name="config" spellcheck="false" autocomplete="off" autocapitalize="off" disabled></textarea>
                 </section>
                 <section>
-                    <label for="secrets">Credentials <code>secrets.json5</code></label>
-                    <p>Cookies, platform tokens and webhook secrets.</p>
+                    <label for="secrets"><span data-i18n="Credentials">Credentials</span> <code>secrets.json5</code></label>
+                    <p data-i18n="Cookies, platform tokens and webhook secrets.">Cookies, platform tokens and webhook secrets.</p>
                     <details id="credentials">
-                        <summary>Show credentials editor</summary>
-                        <textarea id="secrets" name="secrets" aria-label="Credentials" spellcheck="false" autocomplete="off" autocapitalize="off" disabled></textarea>
+                        <summary data-i18n="Show credentials editor">Show credentials editor</summary>
+                        <textarea id="secrets" name="secrets" aria-label="Credentials" data-i18n-label="Credentials" spellcheck="false" autocomplete="off" autocapitalize="off" disabled></textarea>
                     </details>
                 </section>
             </div>
             <footer>
                 <div>
-                    <button id="save" type="submit" disabled>Save configuration</button>
-                    <button id="reload" type="button">Reload files</button>
+                    <button id="save" type="submit" disabled data-i18n="Save configuration">Save configuration</button>
+                    <button id="reload" type="button" disabled data-i18n="Reload files">Reload files</button>
                 </div>
-                <p id="status" aria-live="polite">Loading files…</p>
+                <p id="status" aria-live="polite" data-i18n="Loading files…">Loading files…</p>
             </footer>
         </form>
     </main>

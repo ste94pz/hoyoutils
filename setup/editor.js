@@ -1,5 +1,7 @@
 /* eslint-env browser */
-/* global configSession */
+/* global configSession, localizePage, setLocalizedText, HoyoLabI18n */
+
+const { t } = HoyoLabI18n;
 
 const config = document.getElementById("config");
 const secrets = document.getElementById("secrets");
@@ -10,7 +12,7 @@ const status = document.getElementById("status");
 let snapshot;
 
 function report (message, error = false) {
-	status.textContent = message;
+	setLocalizedText(status, message);
 	status.toggleAttribute("data-error", error);
 }
 
@@ -18,6 +20,21 @@ function populate (data) {
 	snapshot = data;
 	config.value = data.config ?? "";
 	secrets.value = data.secrets ?? "";
+}
+
+function fileLanguage () {
+	if (snapshot.config !== null) {
+		try {
+			const settings = globalThis.JSON5.parse(snapshot.config);
+			if (settings && typeof settings === "object" && !Array.isArray(settings)) {
+				return settings.language;
+			}
+		}
+		catch {
+			// The text editor must still open files with invalid JSON5.
+		}
+	}
+	return navigator.language;
 }
 
 function dirty () {
@@ -29,8 +46,10 @@ async function update (draft) {
 	reload.disabled = true;
 	config.readOnly = true;
 	secrets.readOnly = true;
+	report(draft ? "Saving configuration…" : "Loading files…");
 	try {
 		populate(await configSession.files(draft));
+		await localizePage(fileLanguage());
 		if (draft) {
 			report("Saved. Check the running service log for the reload result.");
 		}
@@ -58,7 +77,7 @@ document.getElementById("editor").addEventListener("submit", event => {
 	}
 });
 reload.addEventListener("click", () => {
-	if (dirty() && !window.confirm("Reload both files and discard your edits?")) {
+	if (dirty() && !window.confirm(t("Reload both files and discard your edits?"))) {
 		return;
 	}
 	void update();
@@ -68,4 +87,4 @@ window.addEventListener("beforeunload", event => {
 		event.preventDefault();
 	}
 });
-void update();
+void localizePage(navigator.language).then(() => update());
