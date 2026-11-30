@@ -406,25 +406,32 @@ test("Node discovers regional catalog filenames regardless of case", () => {
 });
 
 
-test("the setup index discovers only existing catalog files with Node filename precedence", () => {
+test("the setup index discovers only existing catalog files", () => {
 	const { getCatalogFiles, generateIndex } = require("../scripts/generate-localization-index.js");
 	assert.equal(fs.readFileSync(path.join(root, "setup/config/catalogs.js"), "utf8"),
 		generateIndex(path.join(root, "localization")));
 	const directory = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "hoyolab-catalog-index-"));
 	try {
-		for (const file of ["index.js", "README.md", "IT.js", "it.js", "iT-cH.JS", "invalid-name.js"]) {
+		for (const file of ["index.js", "README.md", "IT.js", "iT-cH.JS", "invalid-name.js"]) {
 			fs.writeFileSync(path.join(directory, file), "");
 		}
 		fs.mkdirSync(path.join(directory, "fr.js"));
-		assert.deepEqual(getCatalogFiles(directory), { "it-ch": "iT-cH.JS", it: "it.js" });
+		assert.deepEqual(getCatalogFiles(directory), { "it-ch": "iT-cH.JS", it: "IT.js" });
+		fs.rmdirSync(path.join(directory, "fr.js"));
 		fs.writeFileSync(path.join(directory, "FR.js"), "");
 		assert.equal(getCatalogFiles(directory).fr, "FR.js");
-		fs.unlinkSync(path.join(directory, "it.js"));
-		assert.equal(getCatalogFiles(directory).it, "IT.js");
 	}
 	finally {
 		fs.rmSync(directory, { recursive: true, force: true });
 	}
+});
+
+test("the setup index prefers the lowercase filename when both spellings exist", context => {
+	const { getCatalogFiles } = require("../scripts/generate-localization-index.js");
+	const isFile = () => true;
+	const files = ["it.js", "IT.js"].map(name => ({ name, isFile }));
+	context.mock.method(fs, "readdirSync", () => files, { times: 1 });
+	assert.deepEqual(getCatalogFiles(root), { it: "it.js" });
 });
 
 test("Star Rail diary cache stores source categories across language changes", async (context) => {
