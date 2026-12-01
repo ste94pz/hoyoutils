@@ -17,7 +17,7 @@ const harness = (store = new Map(), samples = [0]) => {
 	let selection = 0;
 	const calls = [];
 	const modules = new Map();
-	const state = { respond: async () => response(), accounts: [{ ...account, platform: "nap" }], feeds: []};
+	const state = { respond: async () => response(), accounts: [{ ...account, platform: "nap" }], feeds: [], warnings: [], rejectFeed: false };
 	const app = {
 		Cache: {
 			get: async key => structuredClone(store.get(key)),
@@ -27,7 +27,7 @@ const harness = (store = new Map(), samples = [0]) => {
 		Config: { get: () => "en-us" },
 		Error,
 		Date,
-		Logger: { info () {}, log () {}, debug () {} },
+		Logger: { info () {}, log () {}, debug () {}, warn: (...args) => state.warnings.push(args) },
 		HoyoLab: {
 			parseCookie: () => "test-cookie",
 			getActiveAccounts: ({ whitelist } = {}) => state.accounts.filter(acc => !whitelist || acc.platform === whitelist),
@@ -44,6 +44,9 @@ const harness = (store = new Map(), samples = [0]) => {
 		Got: async (name, data) => {
 			if (name === "API") {
 				state.feeds.push(data.url);
+				if (state.rejectFeed) {
+					throw new Error("Synthetic feed failure");
+				}
 				return { statusCode: 200, body: { active: []} };
 			}
 			calls.push({ at: now, profile: name, ...data });
@@ -164,6 +167,17 @@ test("game-specific scheduled redemption scopes feed requests and pending code r
 	assert.equal(h.calls.length, 1);
 	assert.equal(h.calls[0].json.cdkey, "ZENLESS");
 	assert.deepEqual(Array.from(await h.request.getPendingCodes("hkrpg_global", account)), ["STAR_RAIL"]);
+});
+
+test("a failed feed is reported and does not prevent retries of pending codes", async () => {
+	const h = harness();
+	await h.request.savePendingCode("nap_global", account, "PENDING");
+	h.state.rejectFeed = true;
+	const cron = h.load("crons/code-redeem/utils.js");
+	const codes = await cron.fetchCodes("nap");
+	assert.deepEqual(Object.keys(codes), []);
+	assert.deepEqual(h.state.warnings, [["CodeRedeem", "Could not load the code feed for zenless; will check again on the next run."]]);
+	assert.equal((await cron.checkAndRedeem(codes, "nap")).success.length, 1);
 });
 
 test("a request exception keeps its code and releases the queue", async () => {

@@ -108,7 +108,7 @@ const fetchCodes = async (platform) => {
 			acc[game.key] = result.value;
 		}
 		else {
-			acc[game.key] = [];
+			app.Logger.warn("CodeRedeem", t `Could not load the code feed for ${game.key}; will check again on the next run.`);
 		}
 
 		return acc;

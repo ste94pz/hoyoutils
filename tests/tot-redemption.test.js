@@ -392,6 +392,28 @@ for (const failure of [roleReply([]), { statusCode: 403, body: {} }, { body: { r
 	});
 }
 
+test("ToT staged login renews rejected credentials and retries character discovery once", async t => {
+	const { Got, replies, requests, cache } = await setup(t);
+	const originalCookie = `${cookie}; stoken=synthetic-stoken`;
+	const controller = new TearsOfThemis({ id: 1, data: [{ cookie: originalCookie, redeemCode: true }]});
+	replies.push(
+		{ body: { retcode: -100 } },
+		{ body: { retcode: 0, data: { tokens: [{ token_type: 2, token: "new-ltoken" }, { token_type: 4, token: "new-cookie-token" }]} } },
+		roleReply()
+	);
+	await Got.withData(Got.data, () => controller.login());
+	assert.deepEqual(requests.map(({ url }) => url.pathname), [
+		new URL(ROLE_URL).pathname,
+		"/account/ma-passport/token/getBySToken",
+		new URL(ROLE_URL).pathname
+	]);
+	assert.match(requests[2].headers.cookie, /cookie_token_v2=new-cookie-token/u);
+	assert.doesNotMatch(requests[2].headers.cookie, /stoken=/u);
+	assert.equal(controller.accounts[0].redemptionRoleAvailable, true);
+	assert.equal(controller.accounts[0].cookie, requests[2].headers.cookie);
+	assert.equal(cache.size, 0);
+});
+
 test("ToT login handles transport failure without blocking check-in account creation", async (t) => {
 	await setup(t);
 	app.Got = async () => {

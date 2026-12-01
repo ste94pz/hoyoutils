@@ -35,6 +35,18 @@ const stringifyCookie = (cookie, separator = ";") => Object.entries(cookie)
 	.map(([key, value]) => `${key}=${value}`)
 	.join(`${separator} `);
 
+const applyRenewedTokens = (account, cookie, tokens) => {
+	account.cookie = stringifyCookie({
+		...cookie,
+		...tokens,
+		account_id_v2: cookie.ltuid_v2,
+		account_mid_v2: cookie.ltmid_v2
+	});
+	if (Object.hasOwn(account, "redeemCodeConfigured")) {
+		account.redeemCode = account.redeemCodeConfigured;
+	}
+};
+
 module.exports = class HoyoLab {
 	#id;
 	#name;
@@ -450,15 +462,7 @@ module.exports = class HoyoLab {
 			for (const item of registry.flatMap(instance => [...instance.data, ...instance.accounts])) {
 				const cookie = parseCookie(item.cookie);
 				if (cookie.ltuid_v2 === account.ltuid) {
-					item.cookie = stringifyCookie({
-						...cookie,
-						...result.data,
-						account_id_v2: cookie.ltuid_v2,
-						account_mid_v2: cookie.ltmid_v2
-					});
-					if (Object.hasOwn(item, "redeemCodeConfigured")) {
-						item.redeemCode = item.redeemCodeConfigured;
-					}
+					applyRenewedTokens(item, cookie, result.data);
 				}
 			}
 			HoyoLab.#renewedTokens.set(account, result.data);
@@ -713,6 +717,19 @@ module.exports = class HoyoLab {
 		throw new app.Error({
 			message: t("This method is not implemented by the derived class.")
 		});
+	}
+
+	// During staged login, keep renewed credentials in the candidate account only.
+	async refreshLoginCookie (account) {
+		if (!account.refreshCookie) {
+			return false;
+		}
+		const result = await this.updateCookie(account);
+		if (!result.success) {
+			return false;
+		}
+		applyRenewedTokens(account, parseCookie(account.cookie), result.data);
+		return true;
 	}
 
 	async updateCookie (accountData) {

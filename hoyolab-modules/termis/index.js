@@ -49,6 +49,9 @@ module.exports = class TearsOfThemis extends require("../template.js") {
 			if (/cookie_token_v2=/.test(account.cookie)) {
 				try {
 					discovery = await getRole(account);
+					if (discovery.loginExpired && app.Got.isStaging?.() && await this.refreshLoginCookie(account)) {
+						discovery = await getRole(account, { skipCookieRecovery: true });
+					}
 				}
 				catch {
 					// Transport diagnostics belong to Got; never log the cookie or raw response.

@@ -24,7 +24,7 @@ module.exports = {
 		}
 
 		const codes = await fetchCodes(gameName);
-		if (Object.values(codes).every((i) => i.length === 0)) {
+		if (Object.keys(codes).length > 0 && Object.values(codes).every((i) => i.length === 0)) {
 			app.Logger.debug("CodeRedeem", {
 				message: t("No codes found")
 			});

@@ -52,6 +52,11 @@ module.exports = {
 						continue;
 					}
 
+					if (result.inactive) {
+						app.Logger.debug("Cron:Mimo", { message: result.message, game: gameName });
+						continue;
+					}
+
 					if (!result.success) {
 						app.Logger.warn("Cron:Mimo", {
 							message: t("Mimo automation failed"),

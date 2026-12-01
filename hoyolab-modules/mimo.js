@@ -106,18 +106,16 @@ module.exports = class TravelingMimo {
 			};
 		}
 
-		// Handle different response structures for Genshin vs other games
-		let gameList;
-		if (this.#isGenshin && res.body.data.act_list) {
-			gameList = res.body.data.act_list.map(item => item.act_info);
-		}
-		else {
-			gameList = res.body.data.list;
+		const data = res.body.data;
+		const activities = this.#isGenshin && Array.isArray(data?.act_list);
+		const gameList = activities ? data.act_list : data?.list;
+		if (!Array.isArray(gameList)) {
+			return { success: false, message: t("Failed to fetch Mimo game info") };
 		}
 
-		const game = gameList?.find(g => g.game_id === this.#gameId);
+		const game = gameList.map(item => activities ? item?.act_info : item).find(item => item?.game_id === this.#gameId);
 		if (!game) {
-			return { success: false, message: t `${this.#instance.fullName} Mimo event not active` };
+			return { success: false, inactive: true, message: t `${this.#instance.fullName} Mimo event not active` };
 		}
 
 		return {
@@ -669,14 +667,14 @@ module.exports = class TravelingMimo {
 
 		const gameInfo = await this.getGameInfo(accountData);
 		if (!gameInfo.success) {
-			return { success: false, message: gameInfo.message || t("Failed to get Mimo game info") };
+			return gameInfo;
 		}
 
 		const { versionId } = gameInfo.data;
 		const durationStart = this.#normalizeTimestamp(gameInfo.data.startTime);
 		const durationEnd = this.#normalizeTimestamp(gameInfo.data.endTime);
 		if (Number.isFinite(durationEnd) && durationEnd <= Date.now()) {
-			return { success: false, message: t("Mimo event has ended") };
+			return { success: false, inactive: true, message: t("Mimo event has ended") };
 		}
 		results.points = gameInfo.data.points;
 

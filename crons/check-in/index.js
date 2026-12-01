@@ -13,6 +13,16 @@ const getNotificationMode = () => {
 	return mode;
 };
 
+const sendNotification = async (destination, game, ...args) => {
+	try {
+		await destination.send(...args);
+	}
+	catch (e) {
+		const status = e?.args?.statusCode;
+		app.Logger.warn("Cron:CheckIn", t `Could not send the ${game} check-in notification via ${destination.name} (HTTP ${Number.isInteger(status) ? status : "N/A"}).`);
+	}
+};
+
 module.exports = {
 	name: "check-in",
 	expression: "0 0 0 * * *",
@@ -69,7 +79,7 @@ module.exports = {
 			};
 
 			for (const destination of app.Platform.getEmbedPlatforms(platforms)) {
-				await destination.send(embed, {
+				await sendNotification(destination, message.assets.game, embed, {
 					author: message.assets.author,
 					icon: message.assets.logo,
 					notificationType: "checkIn"
@@ -82,7 +92,7 @@ module.exports = {
 			const messageText = buildCheckInText(message, title);
 			const escapedMessage = app.Utils.escapeCharacters(messageText);
 			for (const telegram of platforms.filter(p => p.name === "telegram")) {
-				await telegram.send(escapedMessage);
+				await sendNotification(telegram, message.assets.game, escapedMessage);
 			}
 		}
 	})

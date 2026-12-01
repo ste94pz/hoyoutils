@@ -147,10 +147,20 @@ test("Mimo failure logs contain only the operation and numeric response metadata
 	}
 });
 
+test("Mimo distinguishes missing and expired events from malformed responses", async t => {
+	const { mimo, replies } = await setup(t, 8);
+	replies.push(ok({ list: []}), ok({ list: [{ game_id: 8, end_time: 1 }]}), ok({}));
+	assert.equal((await mimo.run(account)).inactive, true);
+	assert.equal((await mimo.run(account)).inactive, true);
+	assert.deepEqual(await mimo.run(account), { success: false, message: "Failed to fetch Mimo game info" });
+});
+
 test("Mimo cron keeps the server message in the critical notification only", async () => {
 	const logs = [];
 	const notifications = [];
 	const message = "Synthetic cookie failure";
+	const results = [{ success: false, message }, { success: false, inactive: true, message: "Event ended" }];
+	const skips = [];
 	const cronAccount = { uid: "synthetic-role", game: { name: "Honkai: Star Rail" } };
 	const cronPath = require.resolve("../crons/mimo/index.js");
 	const requireCron = createRequire(cronPath);
@@ -159,10 +169,13 @@ test("Mimo cron keeps the server message in the critical notification only", asy
 		require: requireCron,
 		app: {
 			Config: { get: () => undefined },
-			Logger: { warn: (tag, details) => logs.push([tag, { ...details }]) },
+			Logger: {
+				warn: (tag, details) => logs.push([tag, { ...details }]),
+				debug: (tag, details) => skips.push([tag, { ...details }])
+			},
 			HoyoLab: {
 				getActiveAccounts: () => [cronAccount],
-				get: () => ({ mimo: async () => ({ success: false, message }) }),
+				get: () => ({ mimo: async () => results.shift() }),
 				getRegion: () => "EU"
 			},
 			Platform: {
@@ -177,6 +190,10 @@ test("Mimo cron keeps the server message in the critical notification only", asy
 	assert.deepEqual(logs, [["Cron:Mimo", { message: "Mimo automation failed", game: "starrail" }]]);
 	assert.equal(notifications.length, 1);
 	assert.ok(notifications[0].includes(message));
+	await context.module.exports.code({ gameName: "starrail" });
+	assert.equal(logs.length, 1);
+	assert.equal(notifications.length, 1);
+	assert.deepEqual(skips, [["Cron:Mimo", { message: "Event ended", game: "starrail" }]]);
 });
 
 test("a transport rejection after a rate limit propagates without another retry", async t => {

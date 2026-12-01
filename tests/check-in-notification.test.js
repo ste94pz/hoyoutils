@@ -181,3 +181,23 @@ for (const [mode, destinations, failurePosition] of [
 		].join("\n")]);
 	});
 }
+
+test("scheduled check-in logs a delivery failure and continues with subsequent notifications", async t => {
+	const deliveries = setup(t, { genshin: [genshin], tot: [themis]}, [
+		{ uid: genshin.uid, allowedPlatforms: [2]},
+		{ uid: themis.uid, allowedPlatforms: [2, 3]}
+	]);
+	const warnings = [];
+	t.mock.method(app.Logger, "warn", (...args) => warnings.push(args));
+	const telegram = Platform.get(2);
+	const send = telegram.send;
+	const mock = t.mock.method(telegram, "send", send);
+	mock.mock.mockImplementationOnce(async () => {
+		throw Object.assign(new Error("Synthetic transport failure"), { args: { statusCode: 502 } });
+	});
+	await cron.code();
+
+	assert.equal(mock.mock.callCount(), 2);
+	assert.deepEqual(deliveries.map(([destination]) => destination), ["webhook", "telegram"]);
+	assert.deepEqual(warnings, [["Cron:CheckIn", "Could not send the Genshin Impact check-in notification via telegram (HTTP 502)."]]);
+});
