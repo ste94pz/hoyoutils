@@ -107,6 +107,9 @@ module.exports = class TravelingMimo {
 		}
 
 		const data = res.body.data;
+		if (data?.is_login === false) {
+			return { success: false, message: t("Mimo session is not signed in") };
+		}
 		const activities = this.#isGenshin && Array.isArray(data?.act_list);
 		const gameList = activities ? data.act_list : data?.list;
 		if (!Array.isArray(gameList)) {
@@ -128,6 +131,24 @@ module.exports = class TravelingMimo {
 				endTime: game.end_time
 			}
 		};
+	}
+
+	async #getActiveGameInfo (accountData) {
+		const gameInfo = await this.getGameInfo(accountData);
+		if (!gameInfo.success) {
+			return gameInfo;
+		}
+
+		const durationStart = this.#normalizeTimestamp(gameInfo.data.startTime);
+		const durationEnd = this.#normalizeTimestamp(gameInfo.data.endTime);
+		const now = Date.now();
+		if (Number.isFinite(durationEnd) && durationEnd <= now) {
+			return { success: false, inactive: true, message: t("Mimo event has ended") };
+		}
+		if (Number.isFinite(durationStart) && durationStart > now) {
+			return { success: false, inactive: true, message: t("Mimo event has not started yet") };
+		}
+		return { ...gameInfo, durationStart, durationEnd };
 	}
 
 	async getTasks (accountData, versionId) {
@@ -662,20 +683,20 @@ module.exports = class TravelingMimo {
 			lotteryDraws: [],
 			errors: [],
 			points: 0,
-			shopStatus: []
+			shopStatus: [],
+			assets: {
+				...this.#instance.config.assets,
+				logo: this.#logo,
+				color: this.#color
+			}
 		};
 
-		const gameInfo = await this.getGameInfo(accountData);
+		const gameInfo = await this.#getActiveGameInfo(accountData);
 		if (!gameInfo.success) {
 			return gameInfo;
 		}
 
-		const { versionId } = gameInfo.data;
-		const durationStart = this.#normalizeTimestamp(gameInfo.data.startTime);
-		const durationEnd = this.#normalizeTimestamp(gameInfo.data.endTime);
-		if (Number.isFinite(durationEnd) && durationEnd <= Date.now()) {
-			return { success: false, inactive: true, message: t("Mimo event has ended") };
-		}
+		const { data: { versionId }, durationStart, durationEnd } = gameInfo;
 		results.points = gameInfo.data.points;
 
 		app.Logger.info(`${this.#instance.fullName}:Mimo`, t `(${accountData.uid}) Starting Mimo automation - Current points: ${results.points}`);
@@ -704,7 +725,10 @@ module.exports = class TravelingMimo {
 			}
 		}
 
-		const updatedGameInfo = await this.getGameInfo(accountData);
+		const updatedGameInfo = await this.#getActiveGameInfo(accountData);
+		if (updatedGameInfo.inactive || (updatedGameInfo.success && updatedGameInfo.data.versionId !== versionId)) {
+			return { success: true, data: results };
+		}
 		if (updatedGameInfo.success) {
 			results.points = updatedGameInfo.data.points;
 		}
@@ -957,23 +981,13 @@ module.exports = class TravelingMimo {
 			}
 		}
 
-		return {
-			success: true,
-			data: {
-				...results,
-				assets: {
-					...this.#instance.config.assets,
-					logo: this.#logo,
-					color: this.#color
-				}
-			}
-		};
+		return { success: true, data: results };
 	}
 
 	async getNextRestockTime (accountData) {
-		const gameInfo = await this.getGameInfo(accountData);
+		const gameInfo = await this.#getActiveGameInfo(accountData);
 		if (!gameInfo.success) {
-			return { success: false, message: gameInfo.message || t("Failed to get Mimo game info") };
+			return gameInfo;
 		}
 
 		const shopItems = await this.getShopItems(accountData, gameInfo.data.versionId);

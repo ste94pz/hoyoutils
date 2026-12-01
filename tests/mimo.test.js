@@ -149,10 +149,57 @@ test("Mimo failure logs contain only the operation and numeric response metadata
 
 test("Mimo distinguishes missing and expired events from malformed responses", async t => {
 	const { mimo, replies } = await setup(t, 8);
-	replies.push(ok({ list: []}), ok({ list: [{ game_id: 8, end_time: 1 }]}), ok({}));
+	replies.push(ok({ list: []}), ok({ list: [{ game_id: 8, end_time: 1 }]}), ok({}), ok({ is_login: false, list: []}));
 	assert.equal((await mimo.run(account)).inactive, true);
 	assert.equal((await mimo.run(account)).inactive, true);
 	assert.deepEqual(await mimo.run(account), { success: false, message: "Failed to fetch Mimo game info" });
+	assert.deepEqual(await mimo.run(account), { success: false, message: "Mimo session is not signed in" });
+});
+
+test("Mimo resumes with the new season at its start after the previous season ends", async t => {
+	const { mimo, replies, requests } = await setup(t, 8);
+	const start = Date.UTC(2026, 11, 1, 16);
+	let now = start - 1000;
+	t.mock.method(Date, "now", () => now);
+
+	const oldSeason = { game_id: 8, version_id: 10, end_time: now / 1000 };
+	const newSeason = { game_id: 8, version_id: 11, start_time: start / 1000, end_time: (start + 86_400_000) / 1000 };
+	const nextIndex = ok({ list: [newSeason]});
+	const activeVersions = [];
+	mimo.getTasks = async (data, versionId) => {
+		activeVersions.push(versionId);
+		return { success: true, data: []};
+	};
+	mimo.getShopItems = async () => emptyShop;
+
+	replies.push(ok({ list: [oldSeason]}), ok({ list: []}), nextIndex, nextIndex);
+	assert.equal((await mimo.run(account)).message, "Mimo event has ended");
+	assert.equal((await mimo.run(account)).inactive, true);
+	assert.equal((await mimo.run(account)).message, "Mimo event has not started yet");
+	assert.equal((await mimo.getNextRestockTime(account)).message, "Mimo event has not started yet");
+	assert.deepEqual(activeVersions, []);
+	assert.ok(requests.every(({ url }) => url.pathname.endsWith("/index")));
+
+	now = start;
+	replies.push(nextIndex, nextIndex);
+	assert.equal((await mimo.run(account)).success, true);
+	assert.deepEqual(activeVersions, [11]);
+});
+
+test("Mimo leaves the shop alone when a new season replaces the one used for tasks", async t => {
+	const { mimo, replies } = await setup(t, 8);
+	replies.push(
+		ok({ list: [{ game_id: 8, version_id: 10, point: 20 }]}),
+		ok({ list: [{ game_id: 8, version_id: 11, point: 0 }]})
+	);
+	mimo.getTasks = async () => ({ success: true, data: [{ id: 1, status: 1, name: "Task", point: 5 }]});
+	mimo.claimTaskReward = async () => ({ success: true, data: { point: 5 } });
+	mimo.getShopItems = async () => assert.fail("A rollover must skip the old shop");
+
+	const result = await mimo.run(account);
+	assert.equal(result.success, true);
+	assert.equal(result.data.points, 25);
+	assert.deepEqual(result.data.tasksClaimed, [{ name: "Task", points: 5 }]);
 });
 
 test("Mimo cron keeps the server message in the critical notification only", async () => {

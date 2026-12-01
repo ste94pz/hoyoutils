@@ -774,6 +774,8 @@
 			"Failed to match Mimo shop items": "Impossibile associare gli oggetti del negozio di Mimo",
 			"Failed to fetch Mimo shop purchases": "Impossibile ottenere gli acquisti nel negozio di Mimo",
 			"Mimo event has ended": "L'evento Mimo è terminato",
+			"Mimo session is not signed in": "La sessione Mimo non è autenticata",
+			"Mimo event has not started yet": "L'evento Mimo non è ancora iniziato",
 			"Mimo automation is already running for this account": "L'automazione di Mimo è già in esecuzione per questo account",
 			"({0}) Exchanged {1}": "({0}) Scambiato {1}",
 			"({0}) Failed to load Mimo shop policy snapshot: {1}": "({0}) Impossibile caricare lo stato della politica del negozio di Mimo: {1}",

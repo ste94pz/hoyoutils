@@ -87,7 +87,10 @@ combining them is rejected. Whitelist/blacklist rules still apply.
 Traveling Mimo draws one extra restock run between **19:00 and midnight UTC+8**
 on Monday for Star Rail and Wednesday for ZZZ. This weekly schedule persists
 independently of the primary Mimo job, and a missed window is skipped. The
-legacy `mimoJitter` setting applies to the primary job only. Set
+legacy `mimoJitter` setting applies to the primary job only. Each scheduled run
+checks the event index. When the game is absent or the event is outside its
+reported start and end times, the run skips tasks and shop operations. Automation
+resumes on the next scheduled run that finds an active season. Set
 `mimoRestock: false` to disable the extra runs.
 
 The setup generator offers all three modes and exports the unified object
