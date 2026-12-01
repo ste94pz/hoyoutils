@@ -261,7 +261,7 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 	app.Got.data = next.requests;
 	app.HoyoLab.list = instances(next.accounts);
 	app.Platform.list = instances(next.platforms);
-	smartNotes.configure(charactersFrom(next.accounts), config.crons ?? {});
+	smartNotes.configure(charactersFrom(next.accounts), config.crons ?? {}, { startup: !current.config });
 	if (current.config && current.config.loglevel !== config.loglevel) {
 		app.Logger.setLevel(config.loglevel);
 	}

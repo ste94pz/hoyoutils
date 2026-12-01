@@ -141,6 +141,15 @@ confirms their values. Realm currency time-to-full also estimates when to
 check coin and percentage thresholds. The returned coin count confirms those
 alerts.
 
+At service startup, HoYoUtils schedules a fresh Realtime Notes check per
+character with enabled alerts and a notification destination. The first fresh
+response sends one alert per matching statistic and destination, including
+thresholds already notified before the restart. For example, with stamina
+thresholds of 160, 180, and `full`, a reading of 190/200 sends one alert showing
+190/200. A reading below 160 sends no stamina alert. Later checks use the
+usual per-cycle rules. Reloading the configuration does not repeat the startup
+alerts.
+
 Manual `/notes`, `/stamina`, and `/expedition` fetch a fresh response and
 share an in-flight request. Existing daily, weekly, lottery, and video store
 checks can contribute fresh readings. The Zenless Zone Zero video store check

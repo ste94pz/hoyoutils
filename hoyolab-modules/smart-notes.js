@@ -34,7 +34,7 @@ class SmartNotes {
 		this.#send = send;
 	}
 
-	configure (accounts, settings) {
+	configure (accounts, settings, { startup = false } = {}) {
 		assertUniqueNotesCharacters(accounts);
 		const previous = this.#entries;
 		this.#entries = new Map();
@@ -62,6 +62,7 @@ class SmartNotes {
 				rules,
 				destinations,
 				storageKey: `smart-notes:${key}`,
+				startupPending: old?.startupPending ?? startup,
 				delivered: {},
 				due: 0,
 				failures: 0
@@ -86,7 +87,7 @@ class SmartNotes {
 			const saved = await this.#cache()?.get(entry.storageKey);
 			if (saved) {
 				entry.delivered = saved.delivered ?? {};
-				if (isDeepStrictEqual(saved.rules, entry.rules)) {
+				if (!entry.startupPending && isDeepStrictEqual(saved.rules, entry.rules)) {
 					entry.due = Number.isFinite(saved.due) ? saved.due : 0;
 				}
 			}
@@ -162,13 +163,15 @@ class SmartNotes {
 		if (!this.#active(entry) || entry.account.cookie !== cookie) {
 			return;
 		}
+		const canDeliver = () => this.#active(entry) && entry.account.cookie === cookie && entry.pending === observation;
+		const replayReached = entry.startupPending && canDeliver();
 		const plans = entry.destinations.map((destination, index) => {
 			const key = JSON.stringify([destination.name, destination.id ?? index]);
-			const plan = planNotesAlerts(data, entry.rules, entry.delivered[key] ?? {}, entry.platform.config.regenRate);
+			const plan = planNotesAlerts(data, entry.rules, entry.delivered[key] ?? {}, entry.platform.config.regenRate, replayReached);
 			return { key, destination, ...plan };
 		});
-		const canDeliver = () => this.#active(entry) && entry.account.cookie === cookie && entry.pending === observation;
 		if (canDeliver()) {
+			entry.startupPending = false;
 			const checks = plans.flatMap(({ deadlines, rediscover }) => [
 				...deadlines.map(seconds => observedAt + Math.ceil(seconds * 1000)),
 				...(rediscover ? [observedAt + REDISCOVER] : [])

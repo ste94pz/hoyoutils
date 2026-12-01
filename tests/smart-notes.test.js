@@ -99,7 +99,7 @@ function scenario (rules) {
 			return { success: true };
 		}
 	};
-	const start = () => {
+	const start = options => {
 		scheduler?.configure([]);
 		scheduler = new SmartNotes({
 			now: () => now,
@@ -110,14 +110,14 @@ function scenario (rules) {
 				return timer;
 			},
 			clearTimer: timer => timers.delete(timer),
-			cache: () => ({ get: key => cache.get(key), set: ({ key, value }) => cache.set(key, value) }),
+			cache: () => ({ get: key => structuredClone(cache.get(key)), set: ({ key, value }) => cache.set(key, structuredClone(value)) }),
 			destinations: () => [{}],
 			send: async (_, __, alert) => {
 				alerts.push(alert);
 				return true;
 			}
 		});
-		scheduler.configure([{ account, platform }]);
+		scheduler.configure([{ account, platform }], {}, options);
 	};
 	const advance = async seconds => {
 		const target = now + seconds * 1000;
@@ -150,6 +150,53 @@ test("shared timer coalesces predicted events, suppresses stale alerts and persi
 	assert.ok(state.cache.size > 0);
 	await state.observe({ stamina: stamina(150, 23_950), expedition: { list: [finished, ongoing(230)]}, realm: realm(100, 0) });
 	assert.equal(state.alerts.length, 2);
+});
+
+test("startup reads fresh Notes and reports current progress once even for previously delivered thresholds", async () => {
+	const state = scenario(normal({ stamina: [160, 180, "full"]}));
+	state.start();
+	await state.observe({ stamina: stamina(160, 19_200) });
+	await state.observe({ stamina: stamina(180, 9600) });
+	await state.advance(4800);
+	assert.equal(state.requests.length, 0);
+
+	state.start({ startup: true });
+	state.replies.push({ stamina: stamina(190, 4800) });
+	await Promise.resolve();
+	await Promise.resolve();
+	await state.advance(0);
+	assert.equal(state.requests.length, 1);
+	assert.deepEqual(state.requests[0].options, { fresh: true });
+	assert.deepEqual(state.alerts.map(({ value, reachedNow }) => [value, reachedNow]), [
+		[160, ["count:160"]], [180, ["count:180"]], [190, ["count:160", "count:180"]]
+	]);
+
+	state.start();
+	await state.observe({ stamina: stamina(190, 4800) });
+	assert.equal(state.alerts.length, 3);
+	await state.observe({ stamina: stamina(200, 0) });
+	assert.deepEqual(state.alerts[3].reachedNow, ["maximum:0"]);
+	assert.equal(state.alerts.length, 4);
+});
+
+test("startup waits for a successful refresh and a below-threshold result rearms the alert", async () => {
+	const state = scenario(normal({ stamina: [160, 180, "full"]}));
+	state.start();
+	await state.observe({ stamina: stamina(160, 19_200) });
+
+	state.start({ startup: true });
+	await Promise.resolve();
+	await Promise.resolve();
+	await state.advance(0);
+	assert.equal(state.requests.length, 1);
+	assert.equal(state.alerts.length, 1);
+
+	state.replies.push({ stamina: stamina(150, 24_000) });
+	await state.advance(60);
+	assert.equal(state.requests.length, 2);
+	assert.equal(state.alerts.length, 1);
+	await state.observe({ stamina: stamina(160, 19_200) });
+	assert.deepEqual(state.alerts[1].reachedNow, ["count:160"]);
 });
 
 test("a fresh external update replaces the pending timer and failures back off", async () => {

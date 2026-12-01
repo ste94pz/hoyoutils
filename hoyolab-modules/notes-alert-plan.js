@@ -94,7 +94,7 @@ function getThreshold (rule, progress, rate) {
 	return { reached: false, delay };
 }
 
-function planNotesAlerts (data, rules, fired, staminaRate) {
+function planNotesAlerts (data, rules, fired, staminaRate, replayReached = false) {
 	const deadlines = [];
 	const alerts = [];
 	const nextFired = {};
@@ -108,7 +108,7 @@ function planNotesAlerts (data, rules, fired, staminaRate) {
 			const key = `${rule.unit}:${rule.value}`;
 			const status = progress && getThreshold(rule, progress, type === "stamina" ? staminaRate : null);
 			if (status?.reached === true) {
-				if (previous.has(key)) {
+				if (!replayReached && previous.has(key)) {
 					active.push(key);
 				}
 				else {
