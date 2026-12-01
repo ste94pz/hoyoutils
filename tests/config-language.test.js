@@ -361,9 +361,10 @@ test("guided import preserves advanced settings and keeps them attached to the o
 			}]}, secondGroup]
 	};
 	const roundTripped = await roundTrip(setup, JSON5.stringify(config));
-	for (const key of ["loglevel", "userAgent", "prefix", "retry"]) {
+	for (const key of ["loglevel", "prefix", "retry"]) {
 		assert.deepEqual(roundTripped[key], config[key]);
 	}
+	assert.equal(Object.hasOwn(roundTripped, "userAgent"), false);
 	assert.deepEqual(roundTripped.accounts[0].data[0].allowedPlatforms, [10]);
 	assert.equal(roundTripped.accounts[0].id, 11);
 	assert.equal(roundTripped.accounts[0].data[0].stamina.extra, true);

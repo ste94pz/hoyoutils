@@ -63,7 +63,6 @@ test("capture observes endpoint hooks after inherited hooks and JSON serializati
 
 test("contexts retain Global transport, configured retry, timeout and logging hooks", async (t) => {
 	const { Got, requests, logs } = await createHttpHarness(t, {
-		userAgent: "synthetic-global-agent",
 		retry: { attempts: 2, delayMs: 17, timeoutMs: 1234 }
 	});
 	for (const profile of [...profiles, "HoYoLabPassport"]) {
@@ -83,6 +82,16 @@ test("contexts retain Global transport, configured retry, timeout and logging ho
 	error.options = { method: "GET", url: new URL(url) };
 	assert.equal(await requests[0].transport.beforeError[0](error), error);
 	assert.equal(logs.length, 2);
+});
+
+test("generic requests use Got's user agent and honor explicit request headers", async (t) => {
+	const { Got, requests } = await createHttpHarness(t, { userAgent: "legacy-agent" });
+	await Got("Global", { url });
+	await Got("API", { url });
+	await Got("API", { url, headers: { "User-Agent": "explicit-agent" } });
+	const userAgent = Got.defaults.options.headers["user-agent"];
+	assert.match(userAgent, /^got\b/u);
+	assert.deepEqual(requests.map(({ headers }) => headers["user-agent"]), [userAgent, userAgent, "explicit-agent"]);
 });
 
 test("desktop, WebView, Game Record and Passport identities remain distinct", async (t) => {

@@ -43,9 +43,6 @@ const definition = {
 			},
 			mutableDefaults: true,
 			throwHttpErrors: false,
-			headers: {
-				"User-Agent": app.Config.get("userAgent")
-			},
 			hooks: {
 				beforeRequest: [internet.beforeRequest],
 				afterResponse: [recoverAuthentication],

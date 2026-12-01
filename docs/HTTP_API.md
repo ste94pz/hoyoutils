@@ -36,9 +36,11 @@ See the [maintainer request-context reference](../gots/hoyolab-contexts/README.m
 for DesktopWeb, AppWebView, Game Record and Passport profiles. Cookie and DS
 requirements differ per API; a successful check-in does not validate redemption
 authentication. Do not interchange HoYoLAB IDs, game UIDs or device identities.
-Do not change default User-Agent values solely for project branding: the legacy
-`Custom fork of HoyoLabAuto` default and the code-catalog `HoyoLabAuto@<hash>`
-User-Agent are retained for wire compatibility.
+
+Telegram, Gotify and Discord webhook requests use the HTTP library's default
+User-Agent. The legacy `userAgent` setting can be removed from existing
+`config.json5` files and is ignored if present. HoYoLAB profiles and code-catalog
+requests set their own User-Agent.
 
 Tests cover request construction, serialization, signatures, locale mapping and
 synthetic response handling. They do not establish universal minimum backend

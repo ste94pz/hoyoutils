@@ -370,29 +370,31 @@ test("changed cookies stage a fresh account while general edits retain the logge
 				cookieKey: "main", stamina: { check: false, threshold: 100, persistent: false }
 			}]}],
 		crons: { whitelist: ["retired-job"]},
-		userAgent: "old-agent"
+		userAgent: { legacy: true },
+		retry: { timeoutMs: 1000 }
 	};
 	const contexts = [];
 	let fail = false;
-	t.mock.method(Genshin.prototype, "login", async function () {
-		contexts.push([this.data[0].cookie, app.Config.get("userAgent"), Got.get("Global").defaults.options.headers["user-agent"]]);
+	t.mock.method(Genshin.prototype, "login", async () => {
+		contexts.push([app.Config.get("retry").timeoutMs, Got.get("Global").defaults.options.timeout.request]);
 		if (fail) {
 			throw new Error("synthetic login failure");
 		}
 	});
 	const initial = await applyRuntime(config);
 	assert.equal(contexts.length, 1);
-	assert.deepEqual(contexts[0].slice(1), ["old-agent", "old-agent"]);
-	const general = await applyRuntime({ ...config, userAgent: "new-agent" }, initial);
+	assert.deepEqual(contexts[0], [1000, 1000]);
+	const general = await applyRuntime({ ...config, retry: { timeoutMs: 2000 } }, initial);
 	assert.equal(HoyoLab.list[0], initial.accounts[0].instance);
 	assert.equal(contexts.length, 1);
 
-	const next = { ...general.config, cookies: cookies("replacement"), userAgent: "candidate" };
+	const next = { ...general.config, cookies: cookies("replacement"), retry: { timeoutMs: 3000 } };
 	fail = true;
 	await assert.rejects(applyRuntime(next, general), /Could not initialize/u);
 	assert.equal(HoyoLab.list[0], initial.accounts[0].instance);
-	assert.equal(Config.get("userAgent"), "new-agent");
-	assert.deepEqual(contexts[1].slice(1), ["candidate", "candidate"]);
+	assert.equal(Config.get("retry").timeoutMs, 2000);
+	assert.equal(Got.get("Global").defaults.options.timeout.request, 2000);
+	assert.deepEqual(contexts[1], [3000, 3000]);
 
 	fail = false;
 	let finishRefresh;

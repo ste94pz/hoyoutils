@@ -188,9 +188,6 @@
         <option value="error" data-i18n="error">error</option>
     </select>
 
-    <label for="userAgent" data-i18n="User Agent:">User Agent:</label>
-    <input type="text" id="userAgent" placeholder="Custom fork of HoyoLabAuto: github.com/torikushiii/hoyolab-auto">
-
     <h2 data-i18n="Platforms">Platforms</h2>
 -->
     <div class="platform-section">
@@ -1443,7 +1440,6 @@
                 ...importedConfig,
                 loglevel: importedConfig.loglevel ?? 'info',
                 language: document.getElementById('language').value || 'en-us',
-                userAgent: importedConfig.userAgent ?? 'Custom fork of HoyoLabAuto: github.com/torikushiii/hoyolab-auto',
                 // Test notification settings
                 testNotification: {
                     ...importedConfig.testNotification,
@@ -1582,6 +1578,7 @@
                 config.accounts[1].data.push(preserveAccountRow(accountElement, accountData));
             });
 
+            delete config.userAgent;
             config.accounts = preserveOrder(importedConfig.accounts, config.accounts.map(group => {
                 const original = importedAccounts[group.type];
                 return { ...original, ...group, id: original?.id ?? group.id };

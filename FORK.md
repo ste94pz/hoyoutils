@@ -53,8 +53,8 @@ HSR/ZZZ browser redemption requires `_MHYUUID`; refreshed tokens remain in memor
 and do not rewrite config.json5. Request contents differ intentionally from the
 upstream baseline for the APIs covered by the HTTP refactor. This rebranding
 itself changes display identity, documentation and deployment/build metadata;
-it preserves request profiles, defaults and data contracts. The legacy default
-User-Agent and Docker runtime/container identifiers are retained for compatibility.
+it preserves request profiles and data contracts. Docker runtime/container
+identifiers are retained for compatibility.
 
 Tests validate synthetic requests and application behavior. Historical official
 client and bot observations have limited account/operation coverage; no blanket

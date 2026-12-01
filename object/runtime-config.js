@@ -53,7 +53,6 @@ function prepareRuntime (config, current = {}, { http = false } = {}) {
 	if ((provided(config.crons) && !isObject(config.crons))
 		|| (provided(config.retry) && !isObject(config.retry))
 		|| (provided(config.language) && typeof config.language !== "string")
-		|| (provided(config.userAgent) && typeof config.userAgent !== "string")
 		|| (config.loglevel && !logLevels.has(config.loglevel))) {
 		throw new Error("Check the general, request and scheduling settings.");
 	}

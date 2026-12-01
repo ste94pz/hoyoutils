@@ -16,7 +16,6 @@
 	};
 	const labels = {
 		loglevel: "Log level",
-		userAgent: "User agent",
 		retry: "API requests",
 		attempts: "Retry attempts",
 		delayMs: "Retry delay (ms)",
@@ -540,8 +539,8 @@
 					for (const target of Object.values(panels)) {
 						target.replaceChildren();
 					}
-					const sections = ["accounts", "platforms", "crons"];
-					object(panels.general, config, template, [], { include: key => !sections.includes(key) });
+					const excludedFields = ["accounts", "platforms", "crons", "userAgent"];
+					object(panels.general, config, template, [], { include: key => !excludedFields.includes(key) });
 					for (const [key, panel] of [["accounts", "accounts"], ["platforms", "platforms"], ["crons", "schedules"]]) {
 						if (!Object.hasOwn(config, key)) {
 							const addSection = { accounts: "Add game accounts", platforms: "Add notification platforms", crons: "Add schedules" };
