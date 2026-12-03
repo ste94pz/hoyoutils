@@ -1,5 +1,6 @@
 const { normalizeCharacter } = require("./character-selection.js");
 const { t } = require("../localization/index.js");
+const { AsyncLocalStorage } = require("node:async_hooks");
 
 const { requestPassportRefresh } = require("./passport-request.js");
 const { canRestoreRedemption, redeemWithRefresh, REDEMPTION_GAME_BIZ, wasRedeemed } = require("./redemption-request.js");
@@ -61,6 +62,7 @@ module.exports = class HoyoLab {
 	static list = [];
 	static #cookieRefreshes = new Map();
 	static #renewedTokens = new WeakMap();
+	static #loginScope = new AsyncLocalStorage();
 	static webAPI = REFRESH_API;
 
 	constructor (name, config, defaults = {}) {
@@ -392,9 +394,15 @@ module.exports = class HoyoLab {
 		return cookie;
 	}
 
-	static #findRefreshAccount (ltuid) {
-		for (let index = HoyoLab.list.length - 1; index >= 0; index--) {
-			const platform = HoyoLab.list[index];
+	static withLoginAccounts (registry, candidates, login) {
+		// Read refresh credentials from the proposed registry, including retained accounts.
+		// Only candidates may receive renewed tokens until the configuration is committed.
+		return HoyoLab.#loginScope.run({ registry, candidates, refreshes: new Map(), tokens: new WeakMap() }, login);
+	}
+
+	static #findRefreshAccount (ltuid, registry) {
+		for (let index = registry.length - 1; index >= 0; index--) {
+			const platform = registry[index];
 			const account = platform.data.findLast(item => item.ltuid === ltuid && item.refreshCookie);
 			if (account) {
 				return { account, platform };
@@ -405,40 +413,48 @@ module.exports = class HoyoLab {
 
 	static async refreshStoredCookies (cookie) {
 		const ltuid = cookie && parseCookie(cookie).ltuid_v2;
-		const entry = ltuid && HoyoLab.#findRefreshAccount(ltuid);
+		const scope = HoyoLab.#loginScope.getStore();
+		const entry = ltuid && HoyoLab.#findRefreshAccount(ltuid, scope?.registry ?? HoyoLab.list);
 		if (!entry) {
 			return false;
 		}
 		const { account, platform } = entry;
-		let refresh = HoyoLab.#cookieRefreshes.get(account);
+		const refreshes = scope?.refreshes ?? HoyoLab.#cookieRefreshes;
+		let refresh = refreshes.get(account);
 		if (!refresh) {
-			const registry = HoyoLab.list;
-			refresh = Promise.resolve().then(() => HoyoLab.#refreshCookieAccount(account, platform, registry))
-				.finally(() => HoyoLab.#cookieRefreshes.delete(account));
-			HoyoLab.#cookieRefreshes.set(account, refresh);
+			const registry = scope?.candidates ?? HoyoLab.list;
+			refresh = Promise.resolve().then(() => HoyoLab.#refreshCookieAccount(account, platform, registry, scope))
+				.finally(() => refreshes.delete(account));
+			refreshes.set(account, refresh);
 		}
 		return await refresh;
 	}
 
 	static async recoverRequestCookie (cookie) {
+		const scope = HoyoLab.#loginScope.getStore();
+		if (!scope && app.Got?.isStaging?.()) {
+			return null;
+		}
 		const sent = parseCookie(cookie);
 		const fields = REFRESHABLE_TOKENS.filter(key => Object.hasOwn(sent, key));
-		const entry = sent.ltuid_v2 && fields.length > 0 && HoyoLab.#findRefreshAccount(sent.ltuid_v2);
+		const entry = sent.ltuid_v2 && fields.length > 0
+			&& HoyoLab.#findRefreshAccount(sent.ltuid_v2, scope?.registry ?? HoyoLab.list);
 		if (!entry) {
 			return null;
 		}
 
-		const pending = HoyoLab.#cookieRefreshes.get(entry.account);
+		const pending = (scope?.refreshes ?? HoyoLab.#cookieRefreshes).get(entry.account);
+		const renewedTokens = scope?.tokens ?? HoyoLab.#renewedTokens;
 		if (pending) {
 			await pending;
 		}
 		// A different request may already have renewed the rejected tokens.
-		let tokens = HoyoLab.#renewedTokens.get(entry.account);
+		let tokens = renewedTokens.get(entry.account);
 		if (!tokens || fields.every(key => sent[key] === tokens[key])) {
 			if (pending || !await HoyoLab.refreshStoredCookies(cookie)) {
 				return null;
 			}
-			tokens = HoyoLab.#renewedTokens.get(entry.account);
+			tokens = renewedTokens.get(entry.account);
 		}
 		if (!tokens || fields.every(key => sent[key] === tokens[key])) {
 			return null;
@@ -451,7 +467,7 @@ module.exports = class HoyoLab {
 		return stringifyCookie(sent);
 	}
 
-	static async #refreshCookieAccount (account, platform, registry) {
+	static async #refreshCookieAccount (account, platform, registry, scope) {
 		try {
 			const result = await platform.updateCookie(account);
 			if (!result.success) {
@@ -465,7 +481,10 @@ module.exports = class HoyoLab {
 					applyRenewedTokens(item, cookie, result.data);
 				}
 			}
-			HoyoLab.#renewedTokens.set(account, result.data);
+			(scope?.tokens ?? HoyoLab.#renewedTokens).set(account, result.data);
+			if (scope) {
+				return true;
+			}
 			const refreshedAt = new Date().toISOString();
 			app.Logger.log("HoyoAuth", t `HoYoLAB cookie refreshed at ${refreshedAt}.`);
 			try {
@@ -484,7 +503,8 @@ module.exports = class HoyoLab {
 
 	static hasRefreshCookie (cookie) {
 		const ltuid = cookie && parseCookie(cookie).ltuid_v2;
-		return Boolean(ltuid && HoyoLab.#findRefreshAccount(ltuid));
+		const registry = HoyoLab.#loginScope.getStore()?.registry ?? HoyoLab.list;
+		return Boolean(ltuid && HoyoLab.#findRefreshAccount(ltuid, registry));
 	}
 
 	update (account) {
@@ -717,19 +737,6 @@ module.exports = class HoyoLab {
 		throw new app.Error({
 			message: t("This method is not implemented by the derived class.")
 		});
-	}
-
-	// During staged login, keep renewed credentials in the candidate account only.
-	async refreshLoginCookie (account) {
-		if (!account.refreshCookie) {
-			return false;
-		}
-		const result = await this.updateCookie(account);
-		if (!result.success) {
-			return false;
-		}
-		applyRenewedTokens(account, parseCookie(account.cookie), result.data);
-		return true;
 	}
 
 	async updateCookie (accountData) {

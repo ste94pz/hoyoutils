@@ -1,12 +1,13 @@
 const crypto = require("node:crypto");
 const { t } = require("../localization/index.js");
 const { notifyRedemption } = require("./redemption-notification.js");
+const { isCookieRejection } = require("./cookie-authentication.js");
 
 const queues = new Map();
 const codeRequests = new Map();
 const pendingWrites = new Map();
 const nextRequestAt = new Map();
-const TEMPORARY_REDEMPTION_ERRORS = new Set([-1048, -1071, -2016]);
+const TEMPORARY_REDEMPTION_ERRORS = new Set([-1048, -2016]);
 const FINAL_REDEMPTION_ERRORS = new Set([-2001, -2003, -2006, -2017]);
 const REQUEST_INTERVAL = 6000;
 const LOGIN_RETRY_DELAY = 30 * 60 * 1000;
@@ -19,9 +20,9 @@ const REDEMPTION_GAME_BIZ = {
 
 const getRedemptionAccount = account => account.redemptionQueueAccount ?? account;
 
-const isRedemptionLoginExpired = ({ retcode, reason, message, loginExpired }) => retcode !== 0
-	&& !FINAL_REDEMPTION_ERRORS.has(retcode)
-	&& (loginExpired === true || retcode === -100 || retcode === -10001 || /\blog\s*in\b/i.test(String(reason ?? message ?? "")));
+const isRedemptionLoginExpired = result => result.statusCode === 401
+	|| (result.retcode !== 0 && !FINAL_REDEMPTION_ERRORS.has(result.retcode)
+		&& (result.loginExpired ?? isCookieRejection(result)));
 
 const isTemporaryFailure = (res) => res.statusCode !== 200
 	|| typeof res.body?.retcode !== "number"
@@ -29,7 +30,7 @@ const isTemporaryFailure = (res) => res.statusCode !== 200
 	|| isRedemptionLoginExpired(res.body);
 
 const redemptionHttpFailure = ({ statusCode }, onFailure = () => ({ success: false })) => statusCode === 401
-	? { success: false, loginExpired: true }
+	? { success: false, loginExpired: true, statusCode }
 	: onFailure();
 
 const accountKey = (gameBiz, account) => {
@@ -142,9 +143,16 @@ const redeemWithRefresh = async (account, code, redeem, { automatic = false, per
 	}
 	else {
 		result = await attemptRedemption(redeem);
-		if (!result.success && isRedemptionLoginExpired(result)
-			&& (account.cookie !== cookie || (cookie && await app.HoyoLab.refreshStoredCookies(cookie)))) {
-			result = await attemptRedemption(redeem);
+		if (!result.success && isRedemptionLoginExpired(result)) {
+			app.Logger.warn("CodeRedeem", {
+				message: t("The provided cookie is either invalid or expired."),
+				game: account.platform,
+				statusCode: Number.isInteger(result.statusCode) ? result.statusCode : undefined,
+				retcode: Number.isInteger(result.retcode) ? result.retcode : undefined
+			});
+			if (account.cookie !== cookie || (cookie && await app.HoyoLab.refreshStoredCookies(cookie))) {
+				result = await attemptRedemption(redeem);
+			}
 		}
 	}
 	if (result.success || !isRedemptionLoginExpired(result)) {

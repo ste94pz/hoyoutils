@@ -31,10 +31,14 @@ const getRole = async (account, { skipCookieRecovery = false } = {}) => {
 	});
 	if (roles.statusCode !== 200 || roles.body?.retcode !== 0) {
 		// Discovery did not evaluate the code: never classify it as a final code error.
+		const loginExpired = roles.statusCode === 401
+			|| (roles.statusCode === 200 && Boolean(roles.body && isRedemptionLoginExpired(roles.body)));
 		return {
 			success: false,
 			reason: roles.body?.message || t("Could not load the Tears of Themis character. Please try again later."),
-			loginExpired: roles.statusCode === 401 || Boolean(roles.body && isRedemptionLoginExpired(roles.body))
+			statusCode: roles.statusCode,
+			...(loginExpired && roles.statusCode === 200 && { retcode: roles.body?.retcode }),
+			loginExpired
 		};
 	}
 	const list = roles.body.data?.list;

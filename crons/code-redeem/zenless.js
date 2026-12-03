@@ -53,7 +53,7 @@ const fetchData = async () => {
 };
 
 const redeemCodes = async (accountData, code) => {
-	const redemption = requestBrowserRedemption("zenless", accountData, code.code, "https://public-operation-nap.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk");
+	const redemption = requestBrowserRedemption("zenless", accountData, code.code, "https://public-operation-nap.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk", { persist: true });
 	if (redemption.error) {
 		return { success: false, reason: redemption.error };
 	}

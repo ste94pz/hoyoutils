@@ -143,7 +143,8 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 				await instance.login();
 			}
 		};
-		await app.Config.withData(next.entries, () => app.Got.withData(next.requests, login));
+		await app.Config.withData(next.entries, () => app.Got.withData(next.requests,
+			() => app.HoyoLab.withLoginAccounts(instances(next.accounts), instances(accounts), login)));
 		for (const platform of added) {
 			if (platform.name === "telegram") {
 				continue;

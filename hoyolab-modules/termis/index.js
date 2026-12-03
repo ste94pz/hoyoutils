@@ -45,17 +45,18 @@ module.exports = class TearsOfThemis extends require("../template.js") {
 		for (const account of accounts) {
 			const ltuid = account.ltuid;
 			let discovery;
-			// Check-in only needs ltoken; missing redemption credentials must not break it.
-			if (/cookie_token_v2=/.test(account.cookie)) {
-				try {
+			try {
+				// Check-in only needs ltoken. Bootstrap the gift cookie only for opted-in redemption accounts.
+				if (account.redeemCode === false && account.redeemCodeConfigured === true
+					&& app.HoyoLab.hasRefreshCookie?.(account.cookie)) {
+					await app.HoyoLab.refreshStoredCookies(account.cookie);
+				}
+				if (/cookie_token_v2=/.test(account.cookie)) {
 					discovery = await getRole(account);
-					if (discovery.loginExpired && app.Got.isStaging?.() && await this.refreshLoginCookie(account)) {
-						discovery = await getRole(account, { skipCookieRecovery: true });
-					}
 				}
-				catch {
-					// Transport diagnostics belong to Got; never log the cookie or raw response.
-				}
+			}
+			catch {
+				// Transport diagnostics belong to Got; never log the cookie or raw response.
 			}
 			const role = discovery?.success ? discovery.role : null;
 			if (!role) {

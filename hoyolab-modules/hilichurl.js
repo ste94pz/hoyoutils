@@ -62,6 +62,7 @@ module.exports = class HilichurlWorkshop {
 			url,
 			responseType: "json",
 			throwHttpErrors: false,
+			context: { expectsEventLogin: endpoint === "index" },
 			searchParams: desktopTask ? undefined : { lang: getLanguage(), ...params },
 			headers: {
 				Cookie: cookie,

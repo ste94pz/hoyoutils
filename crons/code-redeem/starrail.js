@@ -53,7 +53,7 @@ const fetchData = async () => {
 };
 
 const redeemCodes = async (accountData, code) => {
-	const redemption = requestBrowserRedemption("starrail", accountData, code.code, "https://public-operation-hkrpg.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk");
+	const redemption = requestBrowserRedemption("starrail", accountData, code.code, "https://public-operation-hkrpg.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk", { persist: true });
 	if (redemption.error) {
 		return { success: false, reason: redemption.error };
 	}

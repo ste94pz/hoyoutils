@@ -17,7 +17,14 @@ const harness = (store = new Map(), samples = [0]) => {
 	let selection = 0;
 	const calls = [];
 	const modules = new Map();
-	const state = { respond: async () => response(), accounts: [{ ...account, platform: "nap" }], feeds: [], warnings: [], rejectFeed: false };
+	const state = {
+		respond: async () => response(),
+		refresh: async () => false,
+		accounts: [{ ...account, platform: "nap" }],
+		feeds: [],
+		warnings: [],
+		rejectFeed: false
+	};
 	const app = {
 		Cache: {
 			get: async key => structuredClone(store.get(key)),
@@ -29,10 +36,9 @@ const harness = (store = new Map(), samples = [0]) => {
 		Date,
 		Logger: { info () {}, log () {}, debug () {}, warn: (...args) => state.warnings.push(args) },
 		HoyoLab: {
-			parseCookie: () => "test-cookie",
+			parseCookie: value => value,
 			getActiveAccounts: ({ whitelist } = {}) => state.accounts.filter(acc => !whitelist || acc.platform === whitelist),
-			isExpiredLogin: reason => /log in/i.test(reason ?? ""),
-			refreshStoredCookies: async () => false
+			refreshStoredCookies: cookie => state.refresh(cookie)
 		},
 		Utils: {
 			escapeCharacters: value => value,
@@ -245,6 +251,44 @@ test("pending codes are deduplicated against the public feed and respect redeemC
 	assert.equal((await h.request.getPendingCodes("nap_global", account)).length, 0);
 });
 
+test("ZZZ public redemption retries a localized cookie rejection with the renewed cookie", async () => {
+	const h = harness(new Map([["zenless-code", ["PREVIOUS"]]]));
+	h.state.respond = async () => h.calls.length === 1 ? response(-1071, "Accedi prima al tuo account") : response();
+	h.state.refresh = async cookie => {
+		assert.equal(cookie, account.cookie);
+		h.state.accounts[0].cookie = "renewed-cookie";
+		return true;
+	};
+	const cron = h.load("crons/code-redeem/utils.js");
+	const result = await cron.checkAndRedeem({ zenless: [{ code: "NEW" }]}, "nap");
+	assert.equal(result.success.length, 1);
+	assert.deepEqual(h.calls.map(call => call.headers.Cookie), [
+		"test-cookie; _MHYUUID=synthetic-device",
+		"renewed-cookie; _MHYUUID=synthetic-device"
+	]);
+	assert.equal(h.state.warnings[0][1].retcode, -1071);
+	assert.equal((await h.request.getPendingCodes("nap_global", account)).length, 0);
+});
+
+test("a login pause retains attempted and skipped public codes after the feed drops them", async () => {
+	const h = harness(new Map([["zenless-code", ["PREVIOUS"]]]));
+	h.state.respond = async () => response(-999, "Accedi prima al tuo account");
+	const cron = h.load("crons/code-redeem/utils.js");
+	const input = { zenless: [{ code: "FIRST" }, { code: "SECOND" }]};
+	assert.equal((await cron.checkAndRedeem(input, "nap")).failed[0].loginExpired, true);
+	assert.deepEqual(h.calls.map(call => call.json.cdkey), ["FIRST"]);
+	assert.deepEqual(Array.from(await h.request.getPendingCodes("nap_global", account)), ["FIRST", "SECOND"]);
+	await cron.checkAndRedeem({}, "nap");
+	assert.equal(h.calls.length, 1);
+
+	const restarted = harness(h.store);
+	restarted.state.accounts[0].cookie = "replacement-cookie";
+	const resumed = await restarted.load("crons/code-redeem/utils.js").checkAndRedeem({}, "nap");
+	assert.equal(resumed.success.length, 2);
+	assert.deepEqual(restarted.calls.map(call => call.json.cdkey), ["FIRST", "SECOND"]);
+	assert.equal((await restarted.request.getPendingCodes("nap_global", account)).length, 0);
+});
+
 for (const [retcode, message, kept] of [
 	[0, "OK", false],
 	[-2001, "Expired", false],
@@ -253,7 +297,7 @@ for (const [retcode, message, kept] of [
 	[-2017, "Already used", false],
 	[-2011, "Level too low", false],
 	[-1048, "API system is busy, please try again later.", true],
-	[-1071, "Not logged in", true],
+	[-1071, "Accedi prima al tuo account", true],
 	[-100, "Please log in", true]
 ]) {
 	test(`pending code handling for retcode ${retcode}`, async () => {

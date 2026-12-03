@@ -1,13 +1,18 @@
 const { t } = require("../../localization/index.js");
 const redactHttp = require("../../object/redact-http.js");
 const internet = require("../../object/internet-connection.js");
+const { isCookieRejectedResponse } = require("../../hoyolab-modules/cookie-authentication.js");
 
 const recoverAuthentication = async (response, retryWithMergedOptions) => {
 	const { url, headers, context, body } = response.request.options;
-	const authenticationRejected = response.statusCode === 401
-		|| (response.statusCode === 200 && [-100, -10001].includes(response.body?.retcode));
-	if (!authenticationRejected || context.skipCookieRecovery || app.Got?.isStaging?.() || body?.pipe || response.redirectUrls.length > 0
+	if (context.skipCookieRecovery || body?.pipe || response.redirectUrls.length > 0
 		|| url.protocol !== "https:" || !/\.(?:hoyolab|hoyoverse)\.com$/.test(url.hostname) || typeof headers.cookie !== "string") {
+		return response;
+	}
+
+	const authenticationRejected = isCookieRejectedResponse(response)
+		|| (context.expectsEventLogin && response.statusCode === 200 && response.body?.retcode === 0 && response.body.data?.is_login === false);
+	if (!authenticationRejected) {
 		return response;
 	}
 

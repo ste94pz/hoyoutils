@@ -8,7 +8,7 @@ is sent as a short language code; `sLangKey` remains `en-us`, matching the
 observed gift-page requests.
 
 Public codes, event rewards, and manual redemptions share a per-account cooldown
-queue. Temporary request failures leave reward and manual codes pending for the
+queue. Temporary request failures leave codes pending for the
 `code-redeem` job to retry while `redeemCode` is enabled, including when no new
 public codes are available.
 
@@ -16,8 +16,10 @@ When a code is submitted and the gift service requests login, HoYoUtils uses
 the configured `stoken` to renew credentials and retries that redemption once.
 This applies to commands, public codes, and event rewards. A configured
 `redeemCode: true` account with missing redemption credentials can also renew
-when a code is available. If renewal is unavailable, update the configured
-cookie. Old authentication pauses are reconsidered when a code is pending.
+when a code is available. Tears of Themis can renew during login if it needs
+the gift cookie to discover the linked character. If renewal is unavailable,
+update the configured cookie. Old authentication pauses are reconsidered
+when a code is pending.
 If recovery fails, automatic attempts for public codes and event rewards wait
 30 minutes before using the same cookie again. Updated credentials or an
 explicit `/redeem` command can trigger an earlier attempt.

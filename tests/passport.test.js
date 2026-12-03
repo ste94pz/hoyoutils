@@ -339,7 +339,7 @@ test("HTTP authentication recovery retries the request only once and leaves othe
 
 	const before = requests.length;
 	replies.push(
-		{ statusCode: 401 },
+		{ body: { retcode: -1071 } },
 		{ body: { retcode: 0, data: { tokens } } },
 		{ body: { retcode: -10001 } }
 	);
@@ -355,6 +355,54 @@ test("HTTP authentication recovery retries the request only once and leaves othe
 		cookie: "ltuid_v2=123; ltmid_v2=mid; ltoken_v2=new-ltoken; cookie_token_v2=new-cookie-token"
 	});
 });
+
+test("staged login may borrow refresh credentials without changing a retained account", async t => {
+	const { Got, requests, replies, saved } = await setup(t);
+	app.Logger.info = () => {};
+	const Honkai = require("../hoyolab-modules/honkai/index.js");
+	const originalCookie = "ltuid_v2=123; ltmid_v2=mid; ltoken_v2=old";
+	const retained = new Honkai({ id: 1, data: [{ cookie: `${originalCookie}; stoken=synthetic` }]});
+	const retainedCookie = retained.data[0].cookie;
+	const candidate = new Honkai({ id: 2, data: [{ cookie: originalCookie }]});
+	const card = { game_id: candidate.gameId, game_role_id: "456", region: "os_euro", nickname: "Synthetic" };
+	replies.push(
+		{ statusCode: 401 },
+		{ body: { retcode: 0, data: { tokens } } },
+		{ body: { retcode: 0, data: { list: [card]} } }
+	);
+	await Got.withData(Got.data, () => HoyoLab.withLoginAccounts([retained, candidate], [candidate], () => candidate.login()));
+	assert.equal(requests.length, 3);
+	assert.equal(requests[1].url.href, HoyoLab.webAPI);
+	assert.equal(requests[2].url.href, requests[0].url.href);
+	assert.match(requests[2].headers.cookie, /ltoken_v2=new-ltoken/);
+	assert.doesNotMatch(requests[2].headers.cookie, /cookie_token_v2=|stoken=/);
+	assert.match(candidate.accounts[0].cookie, /cookie_token_v2=new-cookie-token/);
+	assert.equal(retained.data[0].cookie, retainedCookie);
+	assert.equal(saved.size, 0);
+});
+
+for (const [moduleName, gameId, eventData] of [
+	["mimo", 6, { list: [{ game_id: 6, version_id: 12 }]}],
+	["hilichurl", 2, { act_list: [{ act_info: { game_id: 2, version_id: 12 } }]}]
+]) {
+	test(`${moduleName} index recovers an HTTP 200 signed-out response`, async t => {
+		const { requests, replies } = await setup(t);
+		const { data } = registerAccounts(t, update);
+		const Event = require(`../hoyolab-modules/${moduleName}.js`);
+		const event = new Event({ gameId, fullName: "Synthetic Game" }, {});
+		replies.push(
+			{ body: { retcode: 0, data: { is_login: false } } },
+			{ body: { retcode: 0, data: { tokens } } },
+			{ body: { retcode: 0, data: { is_login: true, ...eventData } } }
+		);
+		const result = await event.getGameInfo(data[0]);
+		assert.equal(result.data.versionId, 12);
+		assert.equal(requests.length, 3);
+		assert.equal(requests[1].url.href, HoyoLab.webAPI);
+		assert.equal(requests[2].url.href, requests[0].url.href);
+		assert.match(requests[2].headers.cookie, /ltoken_v2=new-ltoken/);
+	});
+}
 
 test("Passport refusal leaves the original rejection and does not replay the request", async t => {
 	const { Got, requests, replies, saved } = await setup(t);

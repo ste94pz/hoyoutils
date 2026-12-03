@@ -10,11 +10,12 @@ when `stoken` is present. Redemption also uses `cookie_token_v2`,
 `account_id_v2` and `account_mid_v2`.
 
 HoYoUtils starts requests with the current tokens. When an authenticated API
-request is explicitly rejected (`401` or API code `-100` or `-10001`), HoYoUtils
-can use the account's `stoken` and `ltmid_v2` to renew `ltoken_v2` and
-`cookie_token_v2` through Passport and retry the request once. This also
-applies to game login during startup. For redemption, see the
-[redemption guide](REDEMPTION.md).
+request is explicitly rejected (HTTP `401`, API code `-100`, `-10001`, or
+`-1071`, or a recognized login prompt), HoYoUtils can use the account's
+`stoken` and `ltmid_v2` to renew `ltoken_v2` and `cookie_token_v2` through
+Passport and retry the request once. This applies to game login during startup
+and configuration reload, and when the Mimo or Hilichurl event index reports
+a signed-out session. For redemption, see the [redemption guide](REDEMPTION.md).
 
 Legacy `crons.updateCookie` and `update-cookie` entries in cron lists are
 ignored. Without `stoken`, replace rejected credentials in `secrets.json5`.
@@ -23,9 +24,10 @@ A successful refresh updates both tokens in memory across games sharing the
 HoYoLAB account. A failed refresh leaves the current cookies unchanged. Each
 restart loads the originally configured cookies again. Only one game entry
 needs `stoken` for a shared HoYoLAB account.
-Concurrent refresh attempts for that account share one request within one
-process. Successful refreshes log the UTC timestamp. The latest success time
-is also saved in `data/cache.json` under
+Concurrent refresh attempts for that account share one request within the
+active configuration. Refresh during configuration validation updates candidate accounts.
+During regular operation, successful refreshes log the UTC timestamp. The
+latest success time is also saved in `data/cache.json` under
 `hoyolab:cookie-refresh:<account-id>:last-success`, without cookies or tokens.
 A cache-write failure is logged and does not undo a successful refresh.
 

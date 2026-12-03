@@ -4,6 +4,7 @@ const {
 	REDEMPTION_GAME_BIZ,
 	FINAL_REDEMPTION_ERRORS,
 	getPendingCodes,
+	savePendingCode,
 	waitForQueue,
 	getRedemptionAccount,
 	canRestoreRedemption,
@@ -219,6 +220,11 @@ const checkAndRedeem = async (codes, platform) => {
 				}
 
 				if (result.loginExpired) {
+					for (const publicCode of publicCodes.keys()) {
+						if (!completedCodes.has(publicCode)) {
+							await savePendingCode(gameBiz, account, publicCode);
+						}
+					}
 					failed.push({ account, code, loginExpired: true });
 					break;
 				}

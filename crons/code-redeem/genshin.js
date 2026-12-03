@@ -1,5 +1,5 @@
 const { t } = require("../../localization/index.js");
-const { requestRedemption } = require("../../hoyolab-modules/genshin/redemption-request.js");
+const { REDEMPTION_URL, requestRedemption } = require("../../hoyolab-modules/genshin/redemption-request.js");
 
 const { redemptionHttpFailure } = require("../../hoyolab-modules/redemption-request.js");
 
@@ -53,7 +53,7 @@ const fetchData = async () => {
 };
 
 const redeemCodes = async (accountData, code) => {
-	const res = await requestRedemption(accountData, code.code);
+	const res = await requestRedemption(accountData, code.code, REDEMPTION_URL, { persist: true });
 
 	if (res.alreadyRedeemed) {
 		return { success: false, alreadyRedeemed: true };

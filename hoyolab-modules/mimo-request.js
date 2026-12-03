@@ -58,6 +58,7 @@ const buildMimoRequest = (gameId, endpoint, { params = {}, data = null, cookie, 
 			responseType: "json",
 			throwHttpErrors: false,
 			headers,
+			context: { expectsEventLogin: endpoint === "index" },
 			searchParams: requestMethod === "GET" ? payload : { lang },
 			...(requestMethod === "POST" ? { json: payload } : {})
 		} };
