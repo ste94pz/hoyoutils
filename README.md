@@ -12,7 +12,7 @@
 </p>
 <!-- markdownlint-enable MD033 MD013 -->
 
-Unofficial automation and utility toolkit for HoYoverse games.
+Unofficial utility toolkit for HoYoverse games.
 Daily check-ins, reminders, code redemption and event utilities, maintained by
 [ste94pz](https://github.com/ste94pz).
 

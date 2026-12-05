@@ -75,7 +75,7 @@ jobs:
           tags: ghcr.io/ste94pz/hoyoutils:${{ inputs.tag }}
           labels: |
             org.opencontainers.image.title=HoYoUtils
-            org.opencontainers.image.description=Unofficial automation and utility toolkit for HoYoverse games.
+            org.opencontainers.image.description=Unofficial utility toolkit for HoYoverse games.
             org.opencontainers.image.source=https://github.com/ste94pz/hoyoutils
             org.opencontainers.image.licenses=AGPL-3.0
           cache-from: type=gha

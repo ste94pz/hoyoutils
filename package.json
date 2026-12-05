@@ -41,7 +41,7 @@
     "keyv-file": "^0.3.1",
     "winston": "3.13.0"
   },
-  "description": "Unofficial automation and utility toolkit for HoYoverse games.",
+  "description": "Unofficial utility toolkit for HoYoverse games.",
   "private": true,
   "homepage": "https://github.com/ste94pz/hoyoutils",
   "repository": {
