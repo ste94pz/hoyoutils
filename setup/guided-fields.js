@@ -100,7 +100,7 @@
 		character: "Enter both the UID and server region of the character to use.",
 		id: "Platform IDs link credentials and account routing to this platform.",
 		shopPolicy: "Items are evaluated in order. Use the arrow buttons to change priority.",
-		secretToken: "Use the same secret as the one registered for your Telegram webhook."
+		secretToken: "Telegram uses this secret to authenticate webhook deliveries."
 	};
 	const choices = {
 		loglevel: ["error", "warn", "info", "http", "verbose", "debug", "silly"],
@@ -244,7 +244,7 @@
 					}
 				}
 				if (key === "platforms.*" && value.type === "telegram") {
-					fields.webhook = { host: "127.0.0.1", port: 8787 };
+					fields.webhook = { url: "", host: "127.0.0.1", port: 8787 };
 				}
 				if (key === "platforms.*" && value.type === "gotify") {
 					fields.priorities = Object.fromEntries(priorities.map(name => [name, 5]));
@@ -256,6 +256,9 @@
 			}
 
 			function caption (key, path) {
+				if (key === "url" && pathKey(path) === "platforms.*.webhook") {
+					return t("Telegram webhook public URL");
+				}
 				if (path.length === 1 && path[0] === "secrets" && key === "platforms") {
 					return t("Platform credentials");
 				}

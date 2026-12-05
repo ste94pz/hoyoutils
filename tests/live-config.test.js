@@ -312,6 +312,132 @@ test("runtime stages new jobs and restores a Telegram webhook after a rejected r
 	assert.equal(schedulesOnly.jobs[1].job.running, true);
 });
 
+test("runtime switches Telegram delivery after remote confirmation and recovers a failed change", async t => {
+	const Config = require("../classes/config.js");
+	const Got = require("../classes/got.js");
+	const Platform = require("../platforms/template.js");
+	const { applyRuntime } = require("../object/runtime-config.js");
+	const previousApp = globalThis.app;
+	globalThis.app = {
+		Config,
+		Got: await Got.initialize(),
+		Platform,
+		HoyoLab: require("../hoyolab-modules/template.js"),
+		Error: require("../object/error.js"),
+		RegionalTaskManager: require("../object/regional-task-manager.js"),
+		Logger: { info () {}, warn () {}, error () {}, setLevel () {} }
+	};
+	t.after(async () => {
+		await Promise.all(Platform.list.map(platform => platform.destroy()));
+		Platform.list = [];
+		globalThis.app = previousApp;
+	});
+
+	const bot = { id: 2, active: true, type: "telegram", token: "synthetic-token", chatId: 42 };
+	const webhook = { url: "https://bot.example.com/telegram/webhook", secretToken: "test-secret", port: 0 };
+	const config = {
+		accounts: [{ type: "genshin", active: false }],
+		platforms: [bot],
+		crons: { whitelist: ["disabled"]}
+	};
+	const settings = (mode, options = webhook) => ({ ...config, platforms: [{ ...bot, mode, webhook: options }]});
+	const requests = [];
+	let registration;
+	let pendingPoll;
+	let cancelPoll;
+	let failSet = false;
+	let rejectDelete = false;
+	const get = Got.get.bind(Got);
+	const callTelegram = ({ url, json }) => {
+		const method = new URL(url).pathname.split("/").at(-1);
+		requests.push({ method, json });
+		const reply = result => Promise.resolve({ statusCode: 200, body: { ok: true, result } });
+		switch (method) {
+			case "getUpdates": {
+				assert.equal(registration, undefined);
+				const response = pendingPoll ?? reply([{ update_id: 12 }]);
+				pendingPoll = undefined;
+				return response;
+			}
+			case "getWebhookInfo":
+				return reply(registration ?? { url: "" });
+			case "setWebhook":
+				if (cancelPoll) {
+					assert.equal(cancelPoll.mock.callCount(), 1);
+					cancelPoll = undefined;
+				}
+				registration = json;
+				return failSet ? Promise.reject(new Error("synthetic transport failure")) : reply(true);
+			case "deleteWebhook":
+				if (rejectDelete) {
+					return Promise.resolve({ statusCode: 400, body: { ok: false } });
+				}
+				registration = undefined;
+				return reply(true);
+			default:
+				assert.fail(`Unexpected Telegram method ${method}`);
+		}
+	};
+	t.mock.method(Got, "get", name => name === "API" ? callTelegram : get(name));
+
+	pendingPoll = new Promise((_resolve, reject) => {
+		cancelPoll = t.mock.fn(() => reject(new Error("synthetic cancellation")));
+	});
+	pendingPoll.cancel = cancelPoll;
+	const polling = await applyRuntime(config);
+	assert.deepEqual(requests.map(({ method }) => method), ["getUpdates"]);
+	await assert.rejects(applyRuntime(settings("webhook", { ...webhook, url: "http://bot.example.com" }), polling));
+	await assert.rejects(applyRuntime(settings("webhook", { ...webhook, url: undefined }), polling), /Could not initialize/u);
+	assert.deepEqual(requests.map(({ method }) => method), ["getUpdates"]);
+
+	const hooked = await applyRuntime(settings("webhook"), polling);
+	assert.deepEqual(requests.map(({ method }) => method), ["getUpdates", "setWebhook"]);
+	assert.deepEqual(registration, {
+		url: webhook.url,
+		secret_token: webhook.secretToken,
+		allowed_updates: ["message", "callback_query"],
+		max_connections: 1,
+		drop_pending_updates: false
+	});
+	const harmlessEdit = await applyRuntime(settings("webhook", { ...webhook, host: "127.0.0.1" }), hooked);
+	assert.equal(requests.length, 2);
+
+	rejectDelete = true;
+	await assert.rejects(applyRuntime(settings("polling"), harmlessEdit), /Could not initialize/u);
+	assert.deepEqual(requests.map(({ method }) => method), ["getUpdates", "setWebhook", "deleteWebhook"]);
+	assert.equal(Platform.get(bot.id), harmlessEdit.platforms[0].instance);
+	assert.equal(registration.url, webhook.url);
+
+	rejectDelete = false;
+	const returned = await applyRuntime(settings("polling"), harmlessEdit);
+	assert.deepEqual(requests.slice(-2).map(({ method }) => method), ["deleteWebhook", "getUpdates"]);
+	assert.deepEqual(requests.at(-2).json, { drop_pending_updates: false });
+	await returned.platforms[0].instance.connect();
+	assert.equal(returned.platforms[0].instance.lastUpdatedId, 12);
+
+	failSet = true;
+	await assert.rejects(applyRuntime(settings("webhook"), returned), /Could not initialize/u);
+	assert.deepEqual(requests.slice(-3).map(({ method }) => method), ["setWebhook", "deleteWebhook", "getUpdates"]);
+	assert.equal(Platform.get(bot.id), returned.platforms[0].instance);
+	assert.equal(registration, undefined);
+
+	failSet = false;
+	await returned.platforms[0].instance.destroy();
+	const startup = await applyRuntime(settings("webhook"));
+	assert.deepEqual(requests.slice(-2).map(({ method }) => method), ["getWebhookInfo", "setWebhook"]);
+	await startup.platforms[0].instance.destroy();
+	const beforeLegacyStartup = requests.length;
+	const legacy = await applyRuntime(settings("webhook", { ...webhook, url: undefined }));
+	assert.equal(requests.length, beforeLegacyStartup);
+	const legacyToPolling = await applyRuntime(config, legacy);
+	assert.deepEqual(requests.slice(-3).map(({ method }) => method), ["getWebhookInfo", "deleteWebhook", "getUpdates"]);
+	await legacyToPolling.platforms[0].instance.destroy();
+
+	registration = { url: webhook.url };
+	await applyRuntime(settings("polling"));
+	assert.deepEqual(requests.slice(-3).map(({ method }) => method), ["getWebhookInfo", "deleteWebhook", "getUpdates"]);
+});
+
 test("reopening the editor recovers a partially published pair", { timeout: 45_000 }, async t => {
 	const work = workspace(t);
 	const { api } = await browser(t, work.config);

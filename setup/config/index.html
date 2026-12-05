@@ -266,6 +266,8 @@
             <option value="webhook">Webhook</option>
         </select>
 
+        <label for="telegramWebhookUrl" data-i18n="Telegram webhook public URL">Telegram webhook public URL</label>
+        <input type="url" id="telegramWebhookUrl" placeholder="https://bot.example.com/telegram/webhook">
         <label for="telegramWebhookHost" data-i18n="Telegram webhook listen address">Telegram webhook listen address</label>
         <input type="text" id="telegramWebhookHost" placeholder="127.0.0.1">
         <label for="telegramWebhookPort" data-i18n="Telegram webhook port">Telegram webhook port</label>
@@ -940,6 +942,7 @@
             setInputValue(document.getElementById('telegramToken'), telegram.token);
             setBooleanSelectValue(document.getElementById('disableNotification'), telegram.disableNotification);
             document.getElementById('telegramMode').value = telegram.mode === 'webhook' ? 'webhook' : 'polling';
+            setInputValue(document.getElementById('telegramWebhookUrl'), telegram.webhook?.url);
             setInputValue(document.getElementById('telegramWebhookHost'), telegram.webhook?.host);
             setInputValue(document.getElementById('telegramWebhookPort'), telegram.webhook?.port);
             setInputValue(document.getElementById('telegramWebhookSecret'), telegram.webhook?.secretToken);
@@ -1422,10 +1425,11 @@
             const tnEl = document.getElementById('testNotificationEnabled');
             const testNotifyEnabled = tnEl ? (tnEl.value === 'true') : false;
             const telegramMode = document.getElementById('telegramMode').value === 'webhook' ? 'webhook' : 'polling';
+            const telegramWebhookUrl = document.getElementById('telegramWebhookUrl').value.trim();
             const telegramWebhookHost = document.getElementById('telegramWebhookHost').value.trim();
             const telegramWebhookPort = document.getElementById('telegramWebhookPort').value;
             const telegramWebhookSecret = document.getElementById('telegramWebhookSecret').value;
-            const hasTelegramWebhook = telegramMode === 'webhook' || telegramWebhookHost || telegramWebhookPort || telegramWebhookSecret;
+            const hasTelegramWebhook = telegramMode === 'webhook' || telegramWebhookUrl || telegramWebhookHost || telegramWebhookPort || telegramWebhookSecret;
             const gotifyPriority = Number(document.getElementById('gotifyPriority').value || '5');
             if (!Number.isSafeInteger(gotifyPriority)) {
                 alert(t('Gotify priority must be a whole number.'));
@@ -1467,6 +1471,7 @@
                         mode: telegramMode,
                         ...(hasTelegramWebhook && {
                             webhook: {
+                                ...(telegramWebhookUrl && { url: telegramWebhookUrl }),
                                 host: telegramWebhookHost || '127.0.0.1',
                                 port: Number(telegramWebhookPort || 8787),
                                 ...(telegramWebhookSecret && { secretToken: telegramWebhookSecret }),

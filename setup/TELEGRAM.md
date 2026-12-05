@@ -65,6 +65,7 @@ Add these settings to the Telegram entry in `config.json5`.
 ```json5
 mode: 'webhook',
 webhook: {
+    url: 'https://bot.example.com/telegram/webhook',
     host: '127.0.0.1',
     port: 8787,
     secretToken: 'REPLACE_WITH_A_RANDOM_SECRET',
@@ -116,52 +117,21 @@ ProxyPassMatch "^(/telegram/webhook)$" "http://127.0.0.1:8787$1"
 </LocationMatch>
 ```
 
-### Activate or return to polling
+### Switch between webhook and polling
 
-Stop any poller using the same token, start HoYoUtils in webhook mode, and
-check that the proxy is ready. Then register the public URL with Telegram.
-Run these commands in Bash and replace the example hostname.
+Once the proxy is ready, save `mode: 'webhook'` with the public HTTPS address in
+`webhook.url`. HoYoUtils starts the listener, pauses polling for the same bot
+and registers the URL and secret with Telegram. To return to polling, save
+`mode: 'polling'`. HoYoUtils removes the webhook registration before polling
+resumes. Both changes keep updates that are still pending at Telegram. If
+Telegram rejects the change, the live reload keeps the previous configuration.
 
-```bash
-read -rsp 'Telegram bot token: ' telegram_bot_token; printf '\n'
-read -rsp 'Webhook secret from secrets.json5: ' telegram_webhook_secret; printf '\n'
-telegram_webhook_url=https://bot.example.com/telegram/webhook
+Keep the webhook settings when switching modes. With `webhook.url` configured,
+HoYoUtils also applies the selected mode at startup. Existing webhook
+configurations without a URL continue to use their manual registration until
+you add the public URL or switch to polling with a live configuration reload.
 
-telegram_bot_api() {
-    local method=$1
-    shift
-    curl --silent --show-error --fail-with-body --request POST \
-        --config <(printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$telegram_bot_token" "$method") "$@"
-}
-
-printf '%s' "$telegram_webhook_secret" |
-    telegram_bot_api setWebhook \
-        --data-urlencode "url=$telegram_webhook_url" \
-        --data-urlencode secret_token@- \
-        --data-urlencode 'allowed_updates=["message","callback_query"]' \
-        --data-urlencode 'max_connections=1' \
-        --data-urlencode 'drop_pending_updates=false'
-
-telegram_bot_api getWebhookInfo
-unset telegram_webhook_secret
-```
-
-Send a command from the configured chat and confirm that the bot replies.
-`getWebhookInfo` reports the registered URL, pending updates and the latest
-delivery error. Registration survives HoYoUtils restarts.
-
-To return to polling, first remove the registration and keep pending updates.
-Then stop the webhook listener, set `mode: 'polling'` and start HoYoUtils again.
-
-```bash
-telegram_bot_api deleteWebhook --data-urlencode 'drop_pending_updates=false'
-telegram_bot_api getWebhookInfo
-unset telegram_bot_token telegram_webhook_url
-unset -f telegram_bot_api
-```
-
-If using a new shell for rollback, define the function again and prompt for
-the bot token. The response from `getWebhookInfo` should show an empty URL.
+Send a command from the configured chat to verify delivery through the proxy.
 
 HoYoUtils acknowledges an update after accepting it into a bounded in-memory
 queue. It suppresses recent duplicate IDs and responds with `503` when the

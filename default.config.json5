@@ -30,7 +30,7 @@
             chatId: 123, // You can follow this guide to create a bot: https://github.com/ste94pz/hoyoutils/blob/main/setup/TELEGRAM.md
             token: '(YOUR_TELEGRAM_BOT_TOKEN)',
             mode: 'polling', // Set to 'webhook' only when using an HTTPS reverse proxy.
-            // webhook: { host: '127.0.0.1', port: 8787, secretToken: '(YOUR_TELEGRAM_WEBHOOK_SECRET)' },
+            // webhook: { url: 'https://bot.example.com/telegram/webhook', host: '127.0.0.1', port: 8787, secretToken: '(YOUR_TELEGRAM_WEBHOOK_SECRET)' },
             disableNotification: false, // Set to true if you want to disable notification for Telegram bot (sounds, vibration, etc.)
         },
         {

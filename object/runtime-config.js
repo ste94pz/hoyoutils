@@ -134,6 +134,8 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 	const newSchedules = next.jobs.filter(job => !current.jobs.includes(job));
 	const disconnected = [];
 	const previousTelegrams = instances(current.platforms).filter(platform => platform.name === "telegram");
+	const telegramChanges = [];
+	const pausedPollers = [];
 	let commandsPaused = false;
 	let paused = false;
 
@@ -181,6 +183,32 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 				await platform.registerSlashCommands();
 			}
 		}
+		await app.Got.withData(next.requests, async () => {
+			try {
+				for (const platform of added.filter(platform => platform.name === "telegram")) {
+					const previous = previousTelegrams.find(entry => entry.token === platform.token);
+					const change = await platform.stageUpdateMode(previous);
+					if (change) {
+						if (next.platforms.filter(({ instance }) => instance.name === "telegram"
+							&& instance.token === platform.token).length > 1) {
+							throw new Error(t("Use one Telegram configuration per bot token when switching modes"));
+						}
+						if (previous && !previous.webhookAddress) {
+							pausedPollers.push(previous);
+							await previous.pausePolling();
+						}
+						telegramChanges.push(change);
+					}
+				}
+				for (const change of telegramChanges) {
+					await change.apply();
+				}
+			}
+			catch (e) {
+				app.Logger.error("Telegram", e.message);
+				throw e;
+			}
+		});
 	}
 	catch {
 		if (paused) {
@@ -205,11 +233,25 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 		if (restored.some(({ status }) => status === "rejected")) {
 			app.Logger.error("Configuration", "A previous Telegram webhook listener could not be restored.");
 		}
+		// Startup has no published HTTP profiles yet. On reload prefer the previous profiles.
+		await app.Got.withData(current.requests ?? next.requests, async () => {
+			for (const change of telegramChanges.reverse()) {
+				try {
+					await change.rollback();
+				}
+				catch {
+					app.Logger.error("Telegram", t("The previous Telegram webhook registration could not be restored"));
+				}
+			}
+		});
 		for (const platform of previousTelegrams) {
 			platform.resumeWebhook();
 		}
 		if (commandsPaused) {
 			commands.resume();
+		}
+		for (const platform of pausedPollers) {
+			platform.resumePolling();
 		}
 		throw new Error("Could not initialize the changed accounts, notification platforms or schedules.");
 	}
