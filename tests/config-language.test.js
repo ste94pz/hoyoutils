@@ -100,11 +100,11 @@ const roundTrip = async (setup, input) => {
 	return JSON5.parse(await setup.exportedText());
 };
 
-test("setup preserves migrated cookie keys and the platform IDs used by the secrets file", async () => {
+test("setup exports explicit cookie placeholders and preserves platform references", async () => {
 	const setup = createSetup();
 	const accounts = ["honkai", "termis", "genshin", "starrail", "zenless"].map(type => ({
 		type,
-		data: [{ cookieKey: type }]
+		data: [type === "zenless" ? { cookie: "@secret:custom.cookie" } : { cookieKey: type }]
 	}));
 	const platforms = [
 		{
@@ -112,23 +112,24 @@ test("setup preserves migrated cookie keys and the platform IDs used by the secr
 			type: "telegram",
 			active: true,
 			chatId: 123,
+			token: "@secret:custom.bot",
 			mode: "webhook",
-			webhook: { host: "127.0.0.1", port: 8787 }
+			webhook: { host: "127.0.0.1", port: 8787, secretToken: "@secret:custom.webhook" }
 		},
 		{ id: 2, type: "telegram", active: false },
-		{ id: 4, type: "webhook", active: true }
+		{ id: 4, type: "webhook", active: true, url: "@secret:custom.url" }
 	];
 	const exported = await roundTrip(setup, JSON5.stringify({ accounts, platforms }));
 	assert.deepEqual(exported.accounts.map(({ type, data }) => [type, data[0].cookieKey, data[0].cookie]),
-		accounts.map(({ type }) => [type, type, undefined]));
+		accounts.map(({ type, data }) => [type, undefined, data[0].cookie ?? `@secret:cookie.${type}`]));
 	assert.equal(new Set(exported.platforms.map(platform => platform.id)).size, exported.platforms.length);
 	for (const platform of platforms) {
 		const actual = exported.platforms.find(entry => entry.id === platform.id);
 		assert.equal(actual.type, platform.type);
 		assert.equal(actual.active, platform.active);
-		assert.equal(actual.token, undefined);
-		assert.equal(actual.url, undefined);
-		assert.equal(actual.webhook?.secretToken, undefined);
+		assert.equal(actual.token, platform.token);
+		assert.equal(actual.url, platform.url);
+		assert.equal(actual.webhook?.secretToken, platform.webhook?.secretToken);
 	}
 });
 

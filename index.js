@@ -68,7 +68,7 @@ const config = require("./config.js");
 
 	Object.assign(app, { Platform, HoyoLab });
 
-	const { applyRuntime } = require("./object/runtime-config.js");
+	const { applyRuntime, prepareRuntime } = require("./object/runtime-config.js");
 	let runtime = await applyRuntime(config);
 
 	const watchConfig = require("./object/config-watch.js");
@@ -76,7 +76,7 @@ const config = require("./config.js");
 		watchConfig(process.env.CONFIG_PATH || "./config.json5", config, async candidate => {
 			runtime = await applyRuntime(candidate, runtime);
 			app.Logger.info("Configuration", "Configuration reloaded.");
-		}, message => app.Logger.error("Configuration", message));
+		}, message => app.Logger.error("Configuration", message), candidate => prepareRuntime(candidate, runtime, { http: true }));
 	}
 	catch {
 		app.Logger.error("Configuration", "Could not watch the configuration directory.");

@@ -9,6 +9,8 @@ const HoyoLab = require("../hoyolab-modules/template.js");
 const { acquireFileLock, supportsFileLock } = require("../object/file-lock.js");
 const windowsFiles = require("../object/windows-config-file.js");
 
+const { cookieReference, platformReference } = require("../object/secret-references.js");
+
 const configModule = require.resolve("../config.js");
 const windows = process.platform === "win32";
 const posix = { skip: windows };
@@ -103,37 +105,37 @@ test("startup migrates credentials, keeps parsed settings and loads the clean fi
 	if (!windows) {
 		assert.equal(fs.statSync(work.secretsPath).mode & 0o777, 0o600);
 	}
-	assert.equal(Object.hasOwn(clean, "cookies"), false);
+	assert.deepEqual(clean.cookies, { main: cookieReference("main"), reuse: cookieReference("reuse"), "account-1": cookieReference("account-1") });
 	assert.deepEqual(clean.accounts.map(group => group.data), [
-		[{ cookieKey: "main" }, {}],
-		[{ cookieKey: "account-2" }],
-		[{ cookieKey: "account-2", redeemCode: true }]
+		[{ cookie: cookieReference("main") }, { cookie: "" }],
+		[{ cookie: cookieReference("account-2") }],
+		[{ cookie: cookieReference("account-2"), redeemCode: true }]
 	]);
 	assert.deepEqual(clean.platforms, [
-		{ id: 40, type: "gotify", url: "https://gotify.example", priority: 5 },
+		{ id: 40, type: "gotify", url: "https://gotify.example", priority: 5, token: platformReference(40, "token") },
 		{
 			id: 21,
 			type: "telegram",
 			active: true,
 			mode: "webhook",
 			chatId: 42,
-			webhook: { host: "127.0.0.1", port: 8787 }
+			token: platformReference(21, "token"),
+			webhook: { host: "127.0.0.1", port: 8787, secretToken: platformReference(21, "webhook.secretToken") }
 		},
-		{ id: 30, type: "webhook" },
-		{ id: 11, type: "discord", botId: "12" },
-		{ id: 12, type: "discord" }
+		{ id: 30, type: "webhook", url: platformReference(30, "url") },
+		{ id: 11, type: "discord", botId: "12", token: platformReference(11, "token") },
+		{ id: 12, type: "discord", token: platformReference(12, "token") }
 	]);
-	assert.deepEqual(secrets.cookies, {
-		"account-1": "reserved-key",
-		main: cookie,
-		reuse: "old-cookie",
-		"account-2": inline
-	});
-	assert.deepEqual(secrets.platforms, {
-		11: { token: "discord-token" },
-		21: { token: "telegram-token", webhook: { secretToken: "telegram-secret" } },
-		30: { url: "https://discord.com/api/webhooks/123/synthetic" },
-		40: { token: "gotify-token" }
+	assert.deepEqual(secrets, {
+		[cookieReference("account-1")]: "reserved-key",
+		[cookieReference("main")]: cookie,
+		[cookieReference("reuse")]: "old-cookie",
+		[cookieReference("account-2")]: inline,
+		[platformReference(11, "token")]: "discord-token",
+		[platformReference(21, "token")]: "telegram-token",
+		[platformReference(21, "webhook.secretToken")]: "telegram-secret",
+		[platformReference(30, "url")]: "https://discord.com/api/webhooks/123/synthetic",
+		[platformReference(40, "token")]: "gotify-token"
 	});
 	assert.equal(config.platforms[1].webhook.secretToken, "telegram-secret");
 	assert.equal(config.platforms[1].webhook.port, 8787);
@@ -183,7 +185,7 @@ test("a clean configuration without credentials starts without writing either fi
 	assert.equal(fs.existsSync(work.secretsPath), false);
 });
 
-test("a configuration with only credential placeholders does not trigger migration", t => {
+test("legacy placeholders become named references without creating a secrets file", t => {
 	const work = fixture(t, {
 		cookies: { unused: "" },
 		accounts: [
@@ -195,7 +197,7 @@ test("a configuration with only credential placeholders does not trigger migrati
 		platforms: [{ id: 1, type: "telegram", token: "(YOUR_TELEGRAM_BOT_TOKEN)" }]
 	});
 	work.load();
-	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
+	assert.equal(JSON5.parse(fs.readFileSync(work.configPath, "utf8")).platforms[0].token, platformReference(1, "token"));
 	assert.equal(fs.existsSync(work.secretsPath), false);
 });
 
@@ -220,22 +222,75 @@ test("secrets file must be a regular private file without links", posix, t => {
 	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
 });
 
-test("an existing secrets file and inline credentials always block startup without writes", t => {
-	const work = fixture(t, { cookies: { main: "inline" } });
-	for (const data of [{}, { cookies: { main: "inline" } }, { cookies: { main: "separate" } }, { cookies: { other: "separate" } }]) {
-		const existing = work.writeSecrets(data);
-		assert.throws(work.load, /already exists and the configuration still has credential fields/);
-		assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
-		assert.equal(fs.readFileSync(work.secretsPath, "utf8"), existing);
-	}
+test("inline credentials update an existing secrets file without losing unrelated entries", t => {
+	const work = fixture(t, {
+		cookies: { main: "inline", shared: "@secret" },
+		accounts: [{ data: [{ cookieKey: "main" }, { cookie: "another-cookie" }]}],
+		platforms: [{ id: 1, type: "telegram", token: "new-token", webhook: { host: "127.0.0.1" } }]
+	});
+	work.writeSecrets({
+		cookies: { main: "old-cookie", shared: "keep-cookie", "account-1": "reserved" },
+		platforms: { 1: { token: "old-token", webhook: { secretToken: "keep-secret" } } }
+	});
+	const config = work.load();
+	const clean = JSON5.parse(fs.readFileSync(work.configPath, "utf8"));
+	assert.deepEqual(clean.cookies, { main: cookieReference("main"), shared: cookieReference("shared") });
+	assert.deepEqual(clean.accounts[0].data, [{ cookie: cookieReference("main") }, { cookie: cookieReference("account-2") }]);
+	assert.deepEqual(clean.platforms[0], {
+		id: 1,
+		type: "telegram",
+		token: platformReference(1, "token"),
+		webhook: { host: "127.0.0.1", secretToken: platformReference(1, "webhook.secretToken") }
+	});
+	assert.deepEqual(config.cookies, {
+		main: "inline", shared: "keep-cookie", "account-1": "reserved", "account-2": "another-cookie"
+	});
+	assert.equal(config.platforms[0].token, "new-token");
+	assert.equal(config.platforms[0].webhook.secretToken, "keep-secret");
+	assert.deepEqual(work.load(), config);
 });
 
-test("existing secrets require platform credential fields to be removed", t => {
+test("existing separated credentials gain placeholders without rewriting the secrets file", t => {
 	const work = fixture(t, {
-		platforms: [{ id: 1, type: "telegram", token: "(YOUR_TELEGRAM_BOT_TOKEN)" }]
+		platforms: [
+			{ id: 1, type: "telegram", token: "(YOUR_TELEGRAM_BOT_TOKEN)" },
+			{ id: 2, type: "discord" }
+		]
 	});
-	const existing = work.writeSecrets({ platforms: { 1: { token: "synthetic" } } });
-	assert.throws(work.load, /already exists and the configuration still has credential fields/);
+	const existing = work.writeSecrets("// comment\n{ '@secret:platform.1.token': 'telegram', '@secret:platform.2.token': 'discord' }");
+	assert.deepEqual(work.load().platforms.map(platform => platform.token), ["telegram", "discord"]);
+	assert.deepEqual(JSON5.parse(fs.readFileSync(work.configPath, "utf8")).platforms.map(platform => platform.token),
+		[platformReference(1, "token"), platformReference(2, "token")]);
+	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), existing);
+});
+
+test("exact flat keys can be shared and survive platform ID changes", t => {
+	const shared = "@secret:shared.bot";
+	const cookie = "@secret:alternate-login";
+	const work = fixture(t, {
+		accounts: [{ data: [{ cookie }]}],
+		platforms: [{ id: 51, type: "telegram", active: true, token: shared }, { id: 99, type: "telegram", token: shared }]
+	});
+	const existing = work.writeSecrets({ [shared]: "synthetic-token", [cookie]: "synthetic-cookie", "@secret:spare": "unused" });
+	const config = work.load();
+	assert.equal(config.accounts[0].data[0].cookie, "synthetic-cookie");
+	assert.deepEqual(config.platforms.map(platform => platform.token), ["synthetic-token", "synthetic-token"]);
+	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
+	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), existing);
+});
+
+test("a legacy secrets file can be flattened without rewriting config", t => {
+	const work = fixture(t, { accounts: [{ data: [{ cookie: cookieReference("main") }]}]});
+	work.writeSecrets({ cookies: { main: "synthetic-cookie" } });
+	assert.equal(work.load().cookies.main, "synthetic-cookie");
+	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
+	assert.deepEqual(JSON5.parse(fs.readFileSync(work.secretsPath, "utf8")), { [cookieReference("main")]: "synthetic-cookie" });
+});
+
+test("unresolved named cookie placeholders stop startup without writes", t => {
+	const work = fixture(t, { cookies: { missing: "@secret" } });
+	const existing = work.writeSecrets({ cookies: { keep: "synthetic" } });
+	assert.throws(work.load, /Invalid secrets or credential references/);
 	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
 	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), existing);
 });
@@ -250,7 +305,7 @@ test("migration refuses a linked source configuration and leaves the original in
 	assert.equal(fs.existsSync(work.secretsPath), false);
 });
 
-test("interrupted migration blocks startup once secrets have been published", t => {
+test("interrupted migration resumes after secrets have been published", t => {
 	const work = fixture(t, { accounts: [{ data: [{ cookie: "synthetic" }]}]});
 	const failPublication = () => {
 		throw new Error("synthetic publication failure");
@@ -275,12 +330,12 @@ test("interrupted migration blocks startup once secrets have been published", t 
 	assert.throws(work.load, /Could not finish secrets migration/);
 	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
 	const secretText = fs.readFileSync(work.secretsPath, "utf8");
-	assert.deepEqual(JSON5.parse(secretText).cookies, { "account-1": "synthetic" });
+	assert.deepEqual(JSON5.parse(secretText), { [cookieReference("account-1")]: "synthetic" });
 	assert.equal(fs.readdirSync(work.directory).some(name => name.endsWith(".tmp")), false);
 	configFailure.mock.restore();
 
-	assert.throws(work.load, /already exists and the configuration still has credential fields/);
-	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
+	assert.equal(work.load().cookies["account-1"], "synthetic");
+	assert.deepEqual(JSON5.parse(fs.readFileSync(work.configPath, "utf8")).accounts[0].data, [{ cookie: cookieReference("account-1") }]);
 	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), secretText);
 });
 

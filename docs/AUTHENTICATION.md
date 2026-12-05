@@ -39,9 +39,9 @@ only needed to obtain credentials for on-demand refresh.
 
 ### Sharing one cookie across games
 
-If several games use the same HoYoLAB login, define the cookie once in the
-`cookies` map in `secrets.json5` and point each game entry at it with
-`cookieKey`. See the [secrets file layout](INSTALLATION.md#separate-secrets-file).
+If several games use the same HoYoLAB login, define the cookie once under
+`'@secret:cookie.main'` in `secrets.json5` and use the exact same placeholder
+in each game's `cookie` field. See the [secrets file layout](INSTALLATION.md#separate-secrets-file).
 
 ```json5
 accounts: [
@@ -51,7 +51,7 @@ accounts: [
         type: 'genshin',
         data: [
             {
-                cookieKey: 'main',
+                cookie: '@secret:cookie.main',
                 // ...other options
             },
         ],
@@ -59,5 +59,5 @@ accounts: [
 ],
 ```
 
-Automatic migration replaces a nonempty inline `cookie` with a reference
-to that cookie. If a `cookieKey` cannot be resolved, startup stops.
+Automatic migration replaces inline cookies and legacy `cookieKey` fields with
+explicit placeholders. An unresolved cookie reference stops startup.

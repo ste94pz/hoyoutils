@@ -1,5 +1,5 @@
 /* eslint-env browser */
-/* global configSession, guidedFields, localizePage, setLocalizedText, HoyoLabI18n */
+/* global configSession, guidedFields, localizePage, setLocalizedText, HoyoLabI18n, secretReferences */
 
 (function () {
 	const { t } = HoyoLabI18n;
@@ -60,7 +60,7 @@
 		try {
 			config = parse(loaded.config, fields.initial);
 			await localizePage(loaded.config === null ? navigator.language : config.language);
-			secrets = parse(loaded.secrets, { cookies: {}, platforms: {} });
+			secrets = secretReferences.readMap(parse(loaded.secrets, {}), () => new TypeError()).secrets;
 		}
 		catch {
 			baseline = undefined;

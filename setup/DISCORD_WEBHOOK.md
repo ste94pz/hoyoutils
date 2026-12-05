@@ -2,7 +2,8 @@
 
 This is an **OPTIONAL** feature. If you want to receive a Discord notification
 when the check-in is successful or any other features that you have enabled, you
-can create a Discord webhook and paste the value into the `config.json5` file.
+can create a Discord webhook and save its URL in the Credentials section of
+the guided configurator.
 
 1. Go to edit channel settings. (Create your own server if you don't have one.)
 
@@ -21,22 +22,18 @@ can create a Discord webhook and paste the value into the `config.json5` file.
 
    ![Save Changes button](https://i.imgur.com/KFYeonU.png)
 
-5. Paste the URL into the `webhook > url` field at the `default.config.json5` or
-   `config.json5` file.
+5. Save the webhook URL in the Credentials section. For manual setup, put the
+   URL under `'@secret:platform.3.url'` in `secrets.json5`, using the same key
+   as in the configuration. See the [secrets file layout](../docs/INSTALLATION.md#separate-secrets-file).
 
-   ![Webhook URL
-configuration](https://github.com/torikushiii/hoyolab-auto/assets/21153445/ed9960b4-447e-450a-860e-ae49b0610bcf)
+   Add the platform to the `platforms` list in `config.json5`:
 
-   - And it would look like this
-
-   ```json
+   ```json5
    {
-       "webhook": {
-            id: 3,
-            active: true, // Remember to set this to true
-            type: "webhook",
-            url: "https://discord.com/api/webhooks/1234567890/ABCDEFGHIJKLMN1234567890"
-       }
+       id: 3,
+       active: true,
+       type: 'webhook',
+       url: '@secret:platform.3.url',
    }
    ```
 

@@ -373,7 +373,7 @@
 
                 <label for="honkaiCookie" data-i18n="Cookie:">Cookie:</label>
                 <input type="text" id="honkaiCookie" placeholder="">
-                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                <label><span data-i18n="Cookie placeholder in secrets.json5:">Cookie placeholder in secrets.json5:</span>
                     <input type="text" data-cookie-key>
                 </label>
             </div>
@@ -396,7 +396,7 @@
 
                 <label for="tearsCookie" data-i18n="Cookie:">Cookie:</label>
                 <input type="text" id="tearsCookie" placeholder="">
-                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                <label><span data-i18n="Cookie placeholder in secrets.json5:">Cookie placeholder in secrets.json5:</span>
                     <input type="text" data-cookie-key>
                 </label>
                 <label for="tearsredeemCode" data-i18n="redeemCode:">redeemCode:</label>
@@ -424,7 +424,7 @@
 
                 <label for="genshinCookie" data-i18n="Genshin Impact Cookie:">Genshin Impact Cookie:</label>
                 <input type="text" id="genshinCookie" placeholder="">
-                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                <label><span data-i18n="Cookie placeholder in secrets.json5:">Cookie placeholder in secrets.json5:</span>
                     <input type="text" data-cookie-key>
                 </label>
 
@@ -574,7 +574,7 @@
 
                 <label for="starrailCookie" data-i18n="Honkai: Star Rail Cookie:">Honkai: Star Rail Cookie:</label>
                 <input type="text" id="starrailCookie" placeholder="">
-                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                <label><span data-i18n="Cookie placeholder in secrets.json5:">Cookie placeholder in secrets.json5:</span>
                     <input type="text" data-cookie-key>
                 </label>
 
@@ -696,7 +696,7 @@
 
                 <label for="zenlessCookie" data-i18n="Zenless Zone Zero Cookie:">Zenless Zone Zero Cookie:</label>
                 <input type="text" id="zenlessCookie" placeholder="">
-                <label><span data-i18n="Cookie key in secrets.json5:">Cookie key in secrets.json5:</span>
+                <label><span data-i18n="Cookie placeholder in secrets.json5:">Cookie placeholder in secrets.json5:</span>
                     <input type="text" data-cookie-key>
                 </label>
 
@@ -1205,13 +1205,14 @@
 
         function fillAccountCookie(accountElement, entry) {
             setInputValue(accountElement.querySelector('input[id*="Cookie"]'), entry.cookie);
-            setInputValue(accountElement.querySelector('[data-cookie-key]'), entry.cookieKey);
+            setInputValue(accountElement.querySelector('[data-cookie-key]'), entry.cookieKey && `@secret:cookie.${entry.cookieKey}`);
         }
 
         function readAccountCookie(accountElement) {
             const cookie = accountElement.querySelector('input[id*="Cookie"]')?.value;
-            const cookieKey = accountElement.querySelector('[data-cookie-key]')?.value;
-            return { ...(cookie && { cookie }), ...(cookieKey && { cookieKey }) };
+            const reference = accountElement.querySelector('[data-cookie-key]')?.value.trim();
+            const value = cookie || (reference && (reference.startsWith('@secret:') ? reference : `@secret:cookie.${reference}`));
+            return value ? { cookie: value } : {};
         }
 
         function fillHonkaiAccount(accountElement, data) {

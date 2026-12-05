@@ -1,5 +1,5 @@
 /* eslint-env browser */
-/* global HoyoLabI18n */
+/* global HoyoLabI18n, secretReferences */
 
 (function () {
 	const { t } = HoyoLabI18n;
@@ -152,10 +152,7 @@
 		"stamina",
 		"weeklies"
 	];
-	const secretTemplates = { discord: { token: "" },
-		telegram: { token: "", webhook: { secretToken: "" } },
-		webhook: { url: "" },
-		gotify: { token: "" } };
+	const { cookiePrefix, cookieReference, platformReference, platformFields, isReference } = secretReferences;
 	const types = { Text: "", Number: 0, "Yes / no": false, Group: {}, List: [], Null: null };
 	const isGroup = value => value !== null && typeof value === "object" && !Array.isArray(value);
 	const pathKey = path => path.map(key => typeof key === "number" ? "*" : key).join(".");
@@ -171,16 +168,6 @@
 		for (const game of config.accounts) {
 			for (const account of game.data) {
 				delete account.cookie;
-			}
-		}
-		for (const platform of config.platforms) {
-			for (const secret of Object.keys(secretTemplates[platform.type] ?? {})) {
-				if (secret === "webhook") {
-					delete platform.webhook?.secretToken;
-				}
-				else {
-					delete platform[secret];
-				}
 			}
 		}
 		return config;
@@ -228,16 +215,26 @@
 
 		function build ({ config, secrets, redraw }) {
 			const platforms = Array.isArray(config.platforms) ? config.platforms : [];
-			const credentialTemplates = Object.fromEntries(platforms.filter(platform => typeof platform?.id === "number"
-				&& Object.hasOwn(secretTemplates, platform.type))
-				.map(platform => [String(platform.id), secretTemplates[platform.type]]));
-			const cookieNames = Object.keys(secrets.cookies ?? {});
+			const credentialTemplates = Object.fromEntries(platforms.flatMap(platform => {
+				const id = platform?.id;
+				const fields = ownValue(platformFields, platform?.type) ?? [];
+				return fields.flatMap(field => {
+					const value = field === "webhook.secretToken" ? platform.webhook?.secretToken : platform[field];
+					if (!isReference(value) && typeof id !== "number") {
+						return [];
+					}
+					return [[isReference(value) ? value : platformReference(id, field), ""]];
+				});
+			}));
+			const cookieRefs = Object.keys(secrets).filter(key => key.startsWith(cookiePrefix));
 
 			function fieldsFor (value, expected, path) {
 				const key = pathKey(path);
 				const fields = isGroup(expected) ? { ...expected } : {};
 				if (/^accounts\.\*\.data\.\*$/u.test(key)) {
-					fields.cookieKey = cookieNames[0] ?? "";
+					if (!Object.hasOwn(value, "cookieKey")) {
+						fields.cookie = cookieRefs[0] ?? "";
+					}
 					fields.allowedPlatforms = null;
 					if (config.accounts[path[1]]?.type === "zenless") {
 						fields.weekliesCheck = false;
@@ -245,6 +242,9 @@
 				}
 				if (key === "platforms.*" && value.type === "telegram") {
 					fields.webhook = { url: "", host: "127.0.0.1", port: 8787 };
+					if (typeof value.id === "number") {
+						fields.webhook.secretToken = platformReference(value.id, "webhook.secretToken");
+					}
 				}
 				if (key === "platforms.*" && value.type === "gotify") {
 					fields.priorities = Object.fromEntries(priorities.map(name => [name, 5]));
@@ -259,16 +259,11 @@
 				if (key === "url" && pathKey(path) === "platforms.*.webhook") {
 					return t("Telegram webhook public URL");
 				}
-				if (path.length === 1 && path[0] === "secrets" && key === "platforms") {
-					return t("Platform credentials");
-				}
-				if (pathKey(path) === "secrets.platforms") {
-					const platform = platforms.find(entry => String(entry?.id) === key);
-					const name = typeof platform?.type === "string" ? displayName(names, platform.type) : t("Platform");
-					return t `${name} #${key}`;
-				}
-				if (pathKey(path) === "secrets.cookies") {
+				if (path[0] === "secrets" || path[0] === "cookies") {
 					return key;
+				}
+				if (key === "cookie" && path[0] === "accounts") {
+					return title("cookieKey");
 				}
 				return title(key);
 			}
@@ -279,9 +274,11 @@
 				const optionValues = registry
 					? template[path[0]].map(entry => entry.type)
 					: ownValue(choices, schemaPath);
-				const cookie = key === "cookieKey" && cookieNames.length > 0;
+				const cookies = key === "cookieKey" ? cookieRefs.map(ref => ref.slice(cookiePrefix.length)) : cookieRefs;
+				const cookie = path[0] === "accounts" && cookies.length > 0
+					&& (key === "cookieKey" || (key === "cookie" && (!value || isReference(value))));
 				if (typeof value === "string" && (optionValues || cookie)) {
-					const options = optionValues ?? cookieNames;
+					const options = optionValues ?? cookies;
 					const values = [...new Set([...options, value])];
 					const captions = registry ? names : optionLabels;
 					const control = select(label, values.map(item => [
@@ -398,7 +395,7 @@
 			}
 
 			function custom (target, value, path) {
-				const cookieMap = pathKey(path) === "secrets.cookies";
+				const cookieMap = path[0] === "secrets";
 				const detail = element("details", "custom");
 				detail.append(element("summary", "", cookieMap ? t("Add a HoYoLAB cookie") : t("Add a custom setting")));
 				const row = element("div", "actions add-row");
@@ -408,15 +405,17 @@
 				const options = select(t("Value type"), Object.keys(types).map(type => [type, t(type)]));
 				const insert = button("Add", () => {
 					const name = key.value.trim();
-					if (!name || Object.hasOwn(value, name)) {
+					const reference = cookieMap ? cookieReference(name) : name;
+					if (!name || Object.hasOwn(value, reference)) {
 						return;
 					}
-					put(value, name, structuredClone(types[options.value]));
+					put(value, reference, structuredClone(types[options.value]));
 					redraw();
 				}, cookieMap ? t("Add cookie") : t("Add custom setting"));
 				insert.disabled = true;
 				key.addEventListener("input", () => {
-					insert.disabled = !key.value.trim() || Object.hasOwn(value, key.value.trim());
+					const name = key.value.trim();
+					insert.disabled = !name || Object.hasOwn(value, cookieMap ? cookieReference(name) : name);
 				});
 				row.append(key);
 				if (!cookieMap) {
@@ -429,12 +428,22 @@
 
 			function object (target, value, expected, path, { include = () => true, customFields = true } = {}) {
 				const fields = fieldsFor(value, expected, path);
-				const keys = [...new Set([...Object.keys(fields), ...Object.keys(value)])].filter(include);
+				const keys = [...new Set([...Object.keys(fields), ...Object.keys(value)])].filter(key => include(key)
+					&& !((isReference(value[key] ?? fields[key]) || value[key] === "@secret") && (
+						path[0] === "cookies" || (path[0] === "platforms" && ["token", "url", "secretToken"].includes(key))
+					)));
 				const schedule = /^crons\.[^.]+$/u.test(pathKey(path)) && Object.hasOwn(fields, "mode");
 				for (const key of keys.filter(name => Object.hasOwn(value, name))) {
 					const label = caption(key, path);
 					const change = next => put(value, key, next);
 					const actions = [button("Remove", () => {
+						if (path[0] === "secrets") {
+							for (const [name, reference] of Object.entries(config.cookies ?? {})) {
+								if (reference === key || (reference === "@secret" && cookieReference(name) === key)) {
+									delete config.cookies[name];
+								}
+							}
+						}
 						delete value[key];
 						redraw();
 					}, t `Remove ${label}`)];
@@ -466,13 +475,11 @@
 					}));
 				}
 				const missing = keys.filter(key => Object.hasOwn(fields, key) && !Object.hasOwn(value, key));
-				const credentialList = pathKey(path) === "secrets.platforms";
-				appendChoice(target, credentialList ? "Add platform credentials" : "Add a setting", missing.map(key => [key, caption(key, path)]), key => {
-					const emptyContainer = credentialList || (path.length === 1 && path[0] === "secrets");
-					put(value, key, emptyContainer ? {} : structuredClone(fields[key]));
+				appendChoice(target, path[0] === "secrets" ? "Add platform credentials" : "Add a setting", missing.map(key => [key, caption(key, path)]), key => {
+					put(value, key, structuredClone(fields[key]));
 					return [...path, key];
 				});
-				if (customFields && !["secrets", "secrets.platforms"].includes(pathKey(path))) {
+				if (customFields) {
 					custom(target, value, path);
 				}
 			}
@@ -515,6 +522,15 @@
 						const ids = new Set(items.map(item => item?.id));
 						while (ids.has(entry.id)) {
 							entry.id++;
+						}
+						if (key === "platforms") {
+							for (const field of ownValue(platformFields, type) ?? []) {
+								const nested = field === "webhook.secretToken";
+								const source = nested ? entry.webhook : entry;
+								if (source) {
+									source[nested ? "secretToken" : field] = platformReference(entry.id, field);
+								}
+							}
 						}
 						if (key === "accounts") {
 							entry.data = [];
@@ -562,7 +578,7 @@
 							object(panels[panel], config, template, [], { include: name => name === key, customFields: false });
 						}
 					}
-					object(panels.credentials, secrets, { cookies: {}, platforms: credentialTemplates }, ["secrets"]);
+					object(panels.credentials, secrets, credentialTemplates, ["secrets"]);
 				}
 			};
 		}

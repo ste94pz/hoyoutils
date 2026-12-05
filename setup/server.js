@@ -44,6 +44,7 @@ function createConfigurator (path) {
 		["/config-session.js", ["setup/config-session.js", "application/javascript"]],
 		["/guided.js", ["setup/guided.js", "application/javascript"]],
 		["/guided-fields.js", ["setup/guided-fields.js", "application/javascript"]],
+		["/secret-references.js", ["object/secret-references.js", "application/javascript"]],
 		["/guided.css", ["setup/guided.css", "text/css"]],
 		["/setup/config/index.html", ["setup/config/index.html", "text/html"]],
 		["/setup/config/catalogs.js", ["setup/config/catalogs.js", "application/javascript"]],

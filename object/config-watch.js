@@ -12,7 +12,7 @@ function normalize (name) {
 	return caseInsensitiveNames ? canonical.toLowerCase() : canonical;
 }
 
-module.exports = function watchConfig (path, initial, apply, report) {
+module.exports = function watchConfig (path, initial, apply, report, validate) {
 	const { configPath, secretsPath } = loadConfig.paths(path);
 	const directory = dirname(configPath);
 	const journal = join(directory, journalName);
@@ -36,7 +36,7 @@ module.exports = function watchConfig (path, initial, apply, report) {
 					if (existsSync(journal)) {
 						continue;
 					}
-					const candidate = loadConfig(configPath, { reload: true });
+					const candidate = loadConfig(configPath, { reload: true, validate });
 					if (!isDeepStrictEqual(candidate, current)) {
 						await apply(candidate);
 						current = candidate;

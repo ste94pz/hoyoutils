@@ -68,12 +68,14 @@ webhook: {
     url: 'https://bot.example.com/telegram/webhook',
     host: '127.0.0.1',
     port: 8787,
-    secretToken: 'REPLACE_WITH_A_RANDOM_SECRET',
+    secretToken: '@secret:platform.2.webhook.secretToken',
 },
 ```
 
-Generate a dedicated secret with `openssl rand -hex 32`. Keep it private along
-with the bot token. The listener accepts JSON on `POST /telegram/webhook` and
+Generate a dedicated secret with `openssl rand -hex 32` and store it under
+`'@secret:platform.2.webhook.secretToken'` in `secrets.json5`. Use the same key
+in the configuration and the secrets file.
+See the [secrets file layout](../docs/INSTALLATION.md#separate-secrets-file). The listener accepts JSON on `POST /telegram/webhook` and
 checks the `X-Telegram-Bot-Api-Secret-Token` header.
 
 ### Reverse proxy

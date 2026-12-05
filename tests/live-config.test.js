@@ -9,7 +9,10 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const { test } = require("node:test");
+const JSON5 = require("json5");
 const { createConfigurator } = require("../setup/server.js");
+
+const tokenReference = "@secret:platform.1.token";
 
 const draft = {
 	language: "en-us",
@@ -57,7 +60,7 @@ test("the web configurator creates split files, edits text losslessly and reject
 	assert.equal(editor.status, 200);
 	assert.match(await editor.text(), /<textarea id="config"[\s\S]+<textarea id="secrets"/u);
 	assert.equal((await fetch(`${origin}/vendor/json5.js`)).status, 200);
-	for (const script of ["/localization/index.js", "/localization/it.js", "/setup/config/catalogs.js", "/setup/config/localization.js"]) {
+	for (const script of ["/secret-references.js", "/localization/index.js", "/localization/it.js", "/setup/config/catalogs.js", "/setup/config/localization.js"]) {
 		const response = await fetch(`${origin}${script}`);
 		assert.equal(response.status, 200, script);
 		assert.match(response.headers.get("content-type"), /^application\/javascript/u);
@@ -75,6 +78,7 @@ test("the web configurator creates split files, edits text losslessly and reject
 	const created = await api({ ...initial, config: JSON.stringify(draft) });
 	assert.equal(created.status, 200);
 	const saved = await created.json();
+	assert.equal(JSON5.parse(saved.config).platforms[0].token, tokenReference);
 	assert.doesNotMatch(readFileSync(work.config, "utf8"), /synthetic-token/u);
 	assert.match(readFileSync(work.secrets, "utf8"), /synthetic-token/u);
 	if (process.platform !== "win32") {
@@ -91,11 +95,17 @@ test("the web configurator creates split files, edits text losslessly and reject
 	const invalid = await api({ ...current, secrets: "{}" });
 	assert.equal(invalid.status, 400);
 	for (const changes of [{ accounts: []}, { platforms: []}, { crons: { dailiesReminderHour: 24 } }, { crons: { dailiesReminderMinute: 60 } }]) {
-		const config = { ...require("json5").parse(current.config), ...changes };
+		const config = { ...JSON5.parse(current.config), ...changes };
 		assert.equal((await api({ ...current, config: JSON.stringify(config) })).status, 400);
 	}
 	assert.equal(readFileSync(work.secrets, "utf8"), updated.secrets);
 	assert.equal(readFileSync(work.config, "utf8"), updated.config);
+
+	const rotated = await api({ ...current, config: current.config.replace(tokenReference, "editor-token") });
+	assert.equal(rotated.status, 200);
+	const result = await rotated.json();
+	assert.equal(JSON5.parse(result.config).platforms[0].token, tokenReference);
+	assert.equal(JSON5.parse(result.secrets)[tokenReference], "editor-token");
 });
 
 test("the normal entry point applies paired web saves and external renames in the same process", { timeout: 45_000 }, async t => {
@@ -172,7 +182,15 @@ test("the normal entry point applies paired web saves and external renames in th
 	write(updated.config.replace("it-it", "en-us"));
 	await waitForLog(/Configuration reloaded\./u, 2);
 	assert.equal(child.exitCode, null);
-	assert.doesNotMatch(lines.join("\n"), /synthetic-token|replacement-token/u);
+	write(updated.config.replace(tokenReference, "external-token").replace("it-it", "en-us"));
+	await waitForLog(/Configuration reloaded\./u, 3);
+	assert.equal(JSON5.parse(readFileSync(work.config, "utf8")).platforms[0].token, tokenReference);
+	assert.equal(JSON5.parse(readFileSync(work.secrets, "utf8"))[tokenReference], "external-token");
+	write(updated.config.replace(tokenReference, "rejected-token").replace("accounts:", "unusedAccounts:"));
+	await waitForLog(/Configuration reload rejected/u, 2);
+	assert.equal(JSON5.parse(readFileSync(work.config, "utf8")).platforms[0].token, "rejected-token");
+	assert.equal(JSON5.parse(readFileSync(work.secrets, "utf8"))[tokenReference], "external-token");
+	assert.doesNotMatch(lines.join("\n"), /synthetic-token|replacement-token|external-token|rejected-token/u);
 });
 
 test("runtime stages new jobs and restores a Telegram webhook after a rejected rebind", { timeout: 10_000 }, async t => {

@@ -12,7 +12,9 @@ Hilichurl updates, and expired redemption login alerts to it.
 3. Connect your Gotify client to that server to receive notifications on your
    phone.
 4. Add a platform entry to `config.json5`, or fill in the Gotify section in the
-   [guided setup](./README.md):
+   [guided setup](./README.md). For manual setup, store the token in
+   `secrets.json5` under `'@secret:platform.4.token'`, using the same key as in the configuration.
+   See the [secrets file layout](../docs/INSTALLATION.md#separate-secrets-file).
 
 ```json5
 platforms: [
@@ -22,7 +24,7 @@ platforms: [
         active: true,
         type: 'gotify',
         url: 'https://gotify.example.com',
-        token: 'YOUR_GOTIFY_APP_TOKEN',
+        token: '@secret:platform.4.token',
         priority: 5, // Optional integer; defaults to 5.
     },
 ],
@@ -50,7 +52,7 @@ that are not listed use `priority`.
     active: true,
     type: 'gotify',
     url: 'https://gotify.example.com',
-    token: 'YOUR_GOTIFY_APP_TOKEN',
+    token: '@secret:platform.4.token',
     priority: 3,
     priorities: {
         mimo: 2,

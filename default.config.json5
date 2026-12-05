@@ -1,5 +1,5 @@
 {
-    // See docs/INSTALLATION.md for automatic or manual migration to secrets.json5.
+    // @secret:<key> reads the identically named entry in secrets.json5. See docs/INSTALLATION.md.
     loglevel: 'info',
     language: 'en-us', // Software and HoYoLAB language (lowercase)
     retry: {
@@ -21,30 +21,30 @@
             active: false, // Set to true if you want to receive notifications and issue commands through a bot
             type: 'discord', // This platform is optional, only use this if you have want to access commands via Discord bot
             botId: '123', // Your Discord bot ID
-            token: '(YOUR_DISCORD_BOT_TOKEN)',
+            token: '@secret:platform.1.token',
         },
         {
             id: 2,
             active: false, // Set to true if you want to enable a Telegram bot to receive notifications and issue commands
             type: 'telegram',
             chatId: 123, // You can follow this guide to create a bot: https://github.com/ste94pz/hoyoutils/blob/main/setup/TELEGRAM.md
-            token: '(YOUR_TELEGRAM_BOT_TOKEN)',
+            token: '@secret:platform.2.token',
             mode: 'polling', // Set to 'webhook' only when using an HTTPS reverse proxy.
-            // webhook: { url: 'https://bot.example.com/telegram/webhook', host: '127.0.0.1', port: 8787, secretToken: '(YOUR_TELEGRAM_WEBHOOK_SECRET)' },
+            // webhook: { url: 'https://bot.example.com/telegram/webhook', host: '127.0.0.1', port: 8787, secretToken: '@secret:platform.2.webhook.secretToken' },
             disableNotification: false, // Set to true if you want to disable notification for Telegram bot (sounds, vibration, etc.)
         },
         {
             id: 3,
             active: false, // Set to true if you want to receive notifications from a Discord webhook
             type: 'webhook',
-            url: '(YOUR_WEBHOOK_URL)', // You can follow this guide to create a webhook: https://github.com/ste94pz/hoyoutils/blob/main/setup/DISCORD_WEBHOOK.md
+            url: '@secret:platform.3.url', // You can follow this guide to create a webhook: https://github.com/ste94pz/hoyoutils/blob/main/setup/DISCORD_WEBHOOK.md
         },
         {
             id: 4,
             active: false, // Set to true to receive Gotify notifications
             type: 'gotify',
             url: 'https://gotify.example.com', // Your Gotify server URL, including any reverse proxy path
-            token: '(YOUR_GOTIFY_APP_TOKEN)', // Create an application in the Gotify web UI to get this token
+            token: '@secret:platform.4.token', // Create an application in the Gotify web UI to get this token
             priority: 5, // Optional integer priority (default: 5)
             // Optional per-notification priorities, see setup/GOTIFY.md for all types
             // priorities: {
@@ -76,11 +76,7 @@
         // expedition: { mode: 'interval', min: '30m', max: '1h' },
         // checkIn: { mode: 'daily-window', start: '00:30', end: '02:00' },
     },
-    // Optional: define a cookie once and reuse it in any account entry below with cookieKey: 'main'.
-    // A cookie set directly on an entry always takes priority over its cookieKey.
-    // cookies: {
-    //     main: '',
-    // },
+    // Define reusable cookies in secrets.json5 and select them in an account with cookie: '@secret:cookie.main'.
     accounts: [
         {
             id: 1,

@@ -143,20 +143,16 @@ function configFiles (path) {
 					throw conflict();
 				}
 				const settings = parseObject(config, "configuration");
-				const original = hash(settings);
 				const supplied = secrets === null ? undefined : parseObject(secrets, "secrets");
-				// A draft with inline credentials can only replace a config that had no separated secrets.
 				if (before.secrets !== null && supplied === undefined) {
 					throw new Error("Enter a secrets object. Use {} when no credentials are needed.");
 				}
 				const prepared = prepare(settings, secretsPath, supplied);
 				validate(resolveCredentials({ config: structuredClone(settings), secrets: prepared.secrets }));
-				const next = supplied === undefined
-					? {
-						config: hash(settings) === original ? config : serialize(settings),
-						secrets: prepared.needsMigration ? serialize(prepared.secrets) : null
-					}
-					: { config, secrets };
+				const next = {
+					config: prepared.needsMigration ? serialize(settings) : config,
+					secrets: prepared.secretsChanged ? serialize(prepared.secrets) : secrets
+				};
 				const kinds = ["secrets", "config"].filter(kind => before[kind] !== next[kind]);
 				if (revision !== hash(read())) {
 					throw conflict();

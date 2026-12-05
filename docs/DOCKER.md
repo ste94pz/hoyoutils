@@ -92,8 +92,8 @@ mv -n config.json5 config/config.json5
 ```
 
 For an existing `secrets.json5`, move it beside the config file and grant the
-container UID ownership with mode `600`. HoYoUtils migrates inline credentials
-at startup only when the secrets file is absent. For a custom deployment,
+container UID ownership with mode `600`. HoYoUtils moves inline credentials
+into that file and leaves references in the configuration. For a custom deployment,
 mount the parent directory and set `CONFIG_PATH` to the configuration file
 inside the container. Include both files in private configuration backups.
 

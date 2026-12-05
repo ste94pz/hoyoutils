@@ -7,16 +7,10 @@ const { acquireFileLock, supportsFileLock } = require("./file-lock.js");
 
 const journalName = ".hoyoutils-config-transaction.json";
 const secretsName = "secrets.json5";
+const { prefix, cookiePrefix, cookieReference, platformReference, platformFields, isReference, readMap } = require("./secret-references.js");
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const isSecret = value => typeof value === "string" && value.trim().length > 0;
 const serialize = data => `${JSON5.stringify(data, null, 4)}\n`;
-
-const platformFields = {
-	discord: ["token"],
-	telegram: ["token", "secretToken"],
-	webhook: ["url"],
-	gotify: ["token"]
-};
 
 const placeholders = new Set([
 	"YOUR_DISCORD_BOT_TOKEN",
@@ -26,6 +20,8 @@ const placeholders = new Set([
 	"YOUR_GOTIFY_APP_TOKEN"
 ].flatMap(value => [value, `(${value})`]));
 placeholders.add("123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11");
+placeholders.add("@secret");
+const isCredential = value => isSecret(value) && !placeholders.has(value) && !value.startsWith(prefix);
 
 function readConfig (path) {
 	let fd;
@@ -39,7 +35,7 @@ function readConfig (path) {
 		if (!isObject(config)) {
 			throw new Error();
 		}
-		return { config, text };
+		return config;
 	}
 	catch (e) {
 		if (e.code === "ENOENT") {
@@ -100,74 +96,65 @@ function readSecrets (path, raw = false) {
 	}
 }
 
-function credentialsFor (platforms, id, invalid) {
-	const matches = platforms.filter(platform => typeof platform?.id === "number" && String(platform.id) === id);
-	const [platform] = matches;
-	if (matches.length !== 1 || !Object.hasOwn(platformFields, platform.type)) {
-		throw invalid();
-	}
-	return platformFields[platform.type];
+function platformCredentials (platform) {
+	const fields = Object.hasOwn(platformFields, platform.type) ? platformFields[platform.type] : [];
+	return fields.map(field => field === "webhook.secretToken"
+		? { field, source: platform.webhook, key: "secretToken" }
+		: { field, source: platform, key: field });
 }
 
 function prepare (config, path, existing) {
 	const invalid = () => new Error(t `Invalid secrets or credential references (${path}). Check the installation guide.`);
-	const data = existing === undefined ? {} : existing;
+	const { secrets, legacy } = readMap(existing, invalid);
 	const platforms = config.platforms ?? [];
 	const accounts = config.accounts ?? [];
-	if (!isObject(data) || Object.keys(data).some(key => key !== "cookies" && key !== "platforms")
-		|| !Array.isArray(platforms) || !Array.isArray(accounts)) {
+	if (!Array.isArray(platforms) || !Array.isArray(accounts)
+		|| Object.entries(secrets).some(([key, value]) => !isReference(key) || !isCredential(value))) {
 		throw invalid();
-	}
-	const cookies = Object.assign(Object.create(null), data.cookies);
-	const platformSecrets = Object.assign(Object.create(null), data.platforms);
-	if ((Object.hasOwn(data, "cookies") && !isObject(data.cookies))
-		|| (Object.hasOwn(data, "platforms") && !isObject(data.platforms))
-		|| !Object.values(cookies).every(isSecret)) {
-		throw invalid();
-	}
-	for (const [id, credentials] of Object.entries(platformSecrets)) {
-		const fields = credentialsFor(platforms, id, invalid);
-		if (!isObject(credentials) || Object.entries(credentials).some(([key, value]) => key === "webhook"
-			? !fields.includes("secretToken") || !isObject(value) || Object.keys(value).length !== 1
-				|| !Object.hasOwn(value, "secretToken") || !isSecret(value.secretToken) || placeholders.has(value.secretToken)
-			: key === "secretToken" || !fields.includes(key) || !isSecret(value) || placeholders.has(value))) {
-			throw invalid();
-		}
 	}
 
 	let needsMigration = false;
-	const requireLegacyConfig = () => {
-		if (existing !== undefined) {
-			throw new Error(t `The secrets file (${path}) already exists and the configuration still has credential fields. Complete the separation manually before restarting.`);
-		}
-	};
-	const takeInline = (source, key) => {
-		requireLegacyConfig();
+	let secretsChanged = legacy;
+	const readInline = (source, key) => {
 		const value = source[key];
-		delete source[key];
-		if (value !== null && value !== undefined && typeof value !== "string") {
+		if (value === null || value === undefined) {
+			return value;
+		}
+		if (typeof value !== "string" || (value.startsWith(prefix) && !isReference(value))) {
 			throw invalid();
 		}
 		return value;
 	};
-	const store = (target, key, value) => {
-		target[key] = value;
-		needsMigration = true;
+	const store = (reference, value) => {
+		if (secrets[reference] !== value) {
+			secrets[reference] = value;
+			secretsChanged = true;
+		}
+	};
+	const setReference = (source, key, reference) => {
+		if (source[key] !== reference) {
+			source[key] = reference;
+			needsMigration = true;
+		}
 	};
 
 	if (Object.hasOwn(config, "cookies")) {
-		requireLegacyConfig();
-		const { cookies: inline } = config;
-		if (!isObject(inline)) {
+		if (!isObject(config.cookies)) {
 			throw invalid();
 		}
-		for (const key of Object.keys(inline)) {
-			const cookie = takeInline(inline, key);
-			if (isSecret(cookie)) {
-				store(cookies, key, cookie);
+		for (const name of Object.keys(config.cookies)) {
+			const cookie = readInline(config.cookies, name);
+			const reference = isReference(cookie) ? cookie : cookieReference(name);
+			if (isCredential(cookie)) {
+				store(reference, cookie);
+			}
+			if (isReference(cookie) || cookie === "@secret" || isCredential(cookie)) {
+				setReference(config.cookies, name, reference);
 			}
 		}
-		delete config.cookies;
+		if (Object.values(config.cookies).some(value => isReference(value) && !Object.hasOwn(secrets, value))) {
+			throw invalid();
+		}
 	}
 
 	let nextCookie = 1;
@@ -179,20 +166,35 @@ function prepare (config, path, existing) {
 			if (!isObject(account)) {
 				throw invalid();
 			}
-			if (Object.hasOwn(account, "cookie")) {
-				const cookie = takeInline(account, "cookie");
-				if (isSecret(cookie)) {
-					let key = Object.keys(cookies).find(name => cookies[name] === cookie);
-					if (key === undefined) {
-						do {
-							key = `account-${nextCookie++}`;
-						} while (Object.hasOwn(cookies, key));
-						store(cookies, key, cookie);
-					}
-					account.cookieKey = key;
+			const cookie = readInline(account, "cookie");
+			let reference = isReference(cookie) ? cookie : undefined;
+			if (isCredential(cookie)) {
+				reference = Object.keys(secrets).find(key => key.startsWith(cookiePrefix) && secrets[key] === cookie);
+				if (reference === undefined) {
+					do {
+						reference = cookieReference(`account-${nextCookie++}`);
+					} while (Object.hasOwn(secrets, reference));
+					store(reference, cookie);
 				}
 			}
-			if (Object.hasOwn(account, "cookieKey") && (!isSecret(account.cookieKey) || !Object.hasOwn(cookies, account.cookieKey))) {
+			if (Object.hasOwn(account, "cookieKey")) {
+				if (reference === undefined) {
+					if (!isSecret(account.cookieKey)) {
+						throw invalid();
+					}
+					const shared = Object.hasOwn(config.cookies ?? {}, account.cookieKey) && config.cookies[account.cookieKey];
+					reference = isReference(shared) ? shared : cookieReference(account.cookieKey);
+				}
+				delete account.cookieKey;
+				needsMigration = true;
+			}
+			if (reference !== undefined) {
+				if (!Object.hasOwn(secrets, reference)) {
+					throw invalid();
+				}
+				setReference(account, "cookie", reference);
+			}
+			else if (cookie === "@secret") {
 				throw invalid();
 			}
 		}
@@ -202,36 +204,42 @@ function prepare (config, path, existing) {
 		if (!isObject(platform)) {
 			throw invalid();
 		}
-		const fields = Object.hasOwn(platformFields, platform.type) ? platformFields[platform.type] : [];
-		if ((Object.hasOwn(platform, "token") && !fields.includes("token"))
-			|| (Object.hasOwn(platform.webhook ?? {}, "secretToken") && !fields.includes("secretToken"))) {
+		const slots = platformCredentials(platform);
+		if ((Object.hasOwn(platform, "token") && !slots.some(({ key }) => key === "token"))
+			|| (Object.hasOwn(platform.webhook ?? {}, "secretToken") && !slots.some(({ key }) => key === "secretToken"))) {
 			throw invalid();
 		}
-		const id = typeof platform.id === "number" ? String(platform.id) : undefined;
-		for (const key of fields) {
-			const source = key === "secretToken" ? platform.webhook : platform;
-			if (source && Object.hasOwn(source, key)) {
-				const value = takeInline(source, key);
-				if (isSecret(value) && !placeholders.has(value)) {
-					credentialsFor(platforms, id, invalid);
-					platformSecrets[id] ??= {};
-					const credentials = platformSecrets[id];
-					if (key === "secretToken") {
-						credentials.webhook ??= {};
-					}
-					const target = key === "secretToken" ? credentials.webhook : credentials;
-					store(target, key, value);
+		const id = typeof platform.id === "number" ? platform.id : undefined;
+		for (const { field, source, key } of slots) {
+			const inline = source && Object.hasOwn(source, key) ? readInline(source, key) : undefined;
+			const fallback = id === undefined ? undefined : platformReference(id, field);
+			const reference = isReference(inline) ? inline : fallback;
+			if (isCredential(inline)) {
+				if (reference === undefined || platforms.filter(entry => entry?.id === id).length !== 1) {
+					throw invalid();
 				}
+				store(reference, inline);
 			}
-			const credentials = id === undefined ? undefined : platformSecrets[id];
-			const value = key === "secretToken" ? credentials?.webhook?.secretToken : credentials?.[key];
-			if (platform.active && (key !== "secretToken" || platform.mode === "webhook") && !isSecret(value)) {
-				throw invalid();
+			const value = reference === undefined ? undefined : secrets[reference];
+			if (value !== undefined || (reference !== undefined && placeholders.has(inline))) {
+				if (key === "secretToken") {
+					platform.webhook ??= {};
+					if (!isObject(platform.webhook)) {
+						throw invalid();
+					}
+				}
+				setReference(key === "secretToken" ? platform.webhook : platform, key, reference);
 			}
 		}
 	}
+	for (const platform of platforms.filter(entry => entry.active)) {
+		if (platformCredentials(platform).some(({ source, key }) => (key !== "secretToken" || platform.mode === "webhook")
+			&& !Object.hasOwn(secrets, source?.[key]))) {
+			throw invalid();
+		}
+	}
 
-	return { needsMigration, secrets: { cookies, platforms: platformSecrets } };
+	return { needsMigration, secretsChanged, secrets };
 }
 
 function publishFile (path, text, create = false, lock) {
@@ -292,7 +300,7 @@ function load (configPath, secretsPath, { localize = false } = {}) {
 		throw changed();
 	}
 	const before = [stamp(configPath), stamp(secretsPath)];
-	const { config, text } = readConfig(configPath);
+	const config = readConfig(configPath);
 	if (localize) {
 		setLanguage(config.language);
 	}
@@ -300,7 +308,7 @@ function load (configPath, secretsPath, { localize = false } = {}) {
 	if (fs.existsSync(journal) || before[0] !== stamp(configPath) || before[1] !== stamp(secretsPath)) {
 		throw changed();
 	}
-	return { config, text, ...prepare(config, secretsPath, secrets) };
+	return { config, configStamp: before[0], secretsStamp: before[1], ...prepare(config, secretsPath, secrets) };
 }
 
 function lockDirectory (dir) {
@@ -312,7 +320,7 @@ function lockDirectory (dir) {
 	return { release: () => fs.rmdirSync(path) };
 }
 
-function migrate (configPath, secretsPath) {
+function migrate (configPath, secretsPath, validate) {
 	const dir = dirname(configPath);
 	let lock;
 	try {
@@ -324,19 +332,28 @@ function migrate (configPath, secretsPath) {
 
 	try {
 		const state = load(configPath, secretsPath);
-		if (!state.needsMigration) {
+		if (!state.needsMigration && !state.secretsChanged) {
 			return state;
 		}
+		validate?.(resolveCredentials({ ...state, config: structuredClone(state.config) }));
 		try {
 			const stat = fs.lstatSync(configPath);
-			if (!stat.isFile() || stat.nlink !== 1 || fs.readFileSync(configPath, "utf8") !== state.text) {
+			if (!stat.isFile() || stat.nlink !== 1 || stamp(configPath) !== state.configStamp
+				|| stamp(secretsPath) !== state.secretsStamp) {
 				throw new Error();
 			}
-			publishFile(secretsPath, serialize(state.secrets), true, lock);
-			// Publish the secrets before removing the inline copy.
-			syncDirectory(dir);
-			publishFile(configPath, serialize(state.config), false, lock);
-			syncDirectory(dir);
+			// Publish the secrets before removing the inline copy so a retry can finish safely.
+			if (state.secretsChanged) {
+				publishFile(secretsPath, serialize(state.secrets), state.secretsStamp === undefined, lock);
+				syncDirectory(dir);
+			}
+			if (state.needsMigration) {
+				if (stamp(configPath) !== state.configStamp) {
+					throw new Error();
+				}
+				publishFile(configPath, serialize(state.config), false, lock);
+				syncDirectory(dir);
+			}
 		}
 		catch {
 			throw new Error(t `Could not finish secrets migration for (${configPath}). Check both files and directory permissions.`);
@@ -360,30 +377,48 @@ function paths (path) {
 }
 
 function resolveCredentials ({ config, secrets }) {
-	if (Object.keys(secrets.cookies).length > 0) {
-		config.cookies = { ...secrets.cookies };
+	const cookies = Object.fromEntries(Object.entries(secrets).filter(([key]) => key.startsWith(cookiePrefix))
+		.map(([key, value]) => [key.slice(cookiePrefix.length), value]));
+	delete config.cookies;
+	if (Object.keys(cookies).length > 0) {
+		config.cookies = cookies;
+	}
+	for (const group of config.accounts ?? []) {
+		for (const account of group.data ?? []) {
+			const reference = account.cookie;
+			if (isReference(reference) && reference.startsWith(cookiePrefix)) {
+				account.cookieKey = reference.slice(cookiePrefix.length);
+				delete account.cookie;
+			}
+			else if (isReference(reference)) {
+				account.cookie = secrets[reference];
+			}
+			else {
+				delete account.cookie;
+			}
+		}
 	}
 	for (const platform of config.platforms ?? []) {
-		const credentials = typeof platform.id === "number" ? secrets.platforms[platform.id] : undefined;
-		if (credentials) {
-			const { webhook, ...fields } = credentials;
-			Object.assign(platform, fields);
-			if (webhook) {
-				platform.webhook = { ...platform.webhook, ...webhook };
+		for (const { source, key } of platformCredentials(platform)) {
+			if (isObject(source)) {
+				const value = secrets[source[key]];
+				if (value === undefined) {
+					delete source[key];
+				}
+				else {
+					source[key] = value;
+				}
 			}
 		}
 	}
 	return config;
 }
 
-function loadConfig (path, { reload = false } = {}) {
+function loadConfig (path, { reload = false, validate } = {}) {
 	const { configPath, secretsPath } = paths(path);
 	let state = load(configPath, secretsPath, { localize: !reload });
-	if (state.needsMigration) {
-		if (reload) {
-			throw new Error("Separate inline credentials before reloading.");
-		}
-		state = migrate(configPath, secretsPath);
+	if (state.needsMigration || state.secretsChanged) {
+		state = migrate(configPath, secretsPath, validate);
 	}
 	return resolveCredentials(state);
 }
