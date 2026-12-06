@@ -53,5 +53,5 @@ const fetchData = async () => {
 
 module.exports = {
 	fetchData,
-	redeemCodes: (account, code) => redeemCode(account, code.code)
+	redeemCodes: (account, code, options) => redeemCode(account, code.code, options)
 };

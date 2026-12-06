@@ -116,19 +116,79 @@ const fetchCodes = async (platform) => {
 	}, {});
 };
 
-const checkAndRedeem = async (codes, platform) => {
-	const games = selectGames(platform);
-	const newCodes = await checkCachedCodes(codes, games);
+const runningGames = new Set();
 
+const accountCacheKeyFor = (game, account) => {
+	const { uid, region } = getRedemptionAccount(account);
+	return `${game.cacheKey}:${region}:${uid}`;
+};
+
+const observeCharacters = async (game, accounts, catalogInitialized) => {
+	const key = `${game.cacheKey}:characters`;
+	const stored = await app.Cache.get(key);
+	const known = new Map(Array.isArray(stored) ? stored : []);
+	let changed = false;
+	for (const account of accounts) {
+		const { uid, region } = getRedemptionAccount(account);
+		if (!uid || !region || account.redemptionRoleAvailable === false) {
+			continue;
+		}
+		const identity = accountCacheKeyFor(game, account);
+		if (known.has(identity)) {
+			continue;
+		}
+		// The first observation cannot distinguish old accounts from newly configured ones.
+		const backfill = Array.isArray(stored) && catalogInitialized
+			&& !Array.isArray(await app.Cache.get(identity))
+			&& !(await app.Cache.get(`${identity}:expired-login`))
+			&& (await getPendingCodes(REDEMPTION_GAME_BIZ[game.platform], account)).length === 0;
+		known.set(identity, backfill);
+		changed = true;
+	}
+	if (changed && await app.Cache.set({ key, value: [...known]}) === false) {
+		throw new Error("Could not save the public code character registry");
+	}
+	return known;
+};
+
+const checkAndRedeem = async (codes, platform) => {
+	const games = selectGames(platform).filter(game => !runningGames.has(game.key));
+	for (const game of games) {
+		runningGames.add(game.key);
+	}
+	try {
+		return await redeemGameCodes(codes, games);
+	}
+	finally {
+		for (const game of games) {
+			runningGames.delete(game.key);
+		}
+	}
+};
+
+const redeemGameCodes = async (codes, games) => {
 	const success = [];
 	const failed = [];
 	const manual = [];
 
 	for (const game of games) {
-		const pendingCodes = newCodes[game.key] ?? [];
+		const activeCatalog = Array.isArray(codes[game.key]) ? codes[game.key] : [];
+		const cachedCodes = new Set(await getCachedCodes(game.cacheKey));
 		const accounts = app.HoyoLab.getActiveAccounts({
 			whitelist: game.platform
 		});
+
+		const characters = game.redeemable
+			? await observeCharacters(game, accounts, cachedCodes.size > 0)
+			: new Map();
+		const incoming = new Map(activeCatalog.map(code => [formatCodeValue(code), code]).filter(([code]) => code));
+		if (cachedCodes.size === 0 && incoming.size > 0) {
+			await app.Cache.set({ key: game.cacheKey, value: [...incoming.keys()]});
+		}
+		const pendingCodes = cachedCodes.size === 0
+			? []
+			: [...incoming.values()]
+				.filter(code => !cachedCodes.has(formatCodeValue(code)));
 
 		if (game.redeemable === false || game.key === "tot") {
 			const manualEligibleAccounts = accounts.filter(acc => acc.redeemCode !== false && (game.key !== "tot" || acc.redeemCode === undefined));
@@ -183,7 +243,17 @@ const checkAndRedeem = async (codes, platform) => {
 			}
 
 			const savedCodes = new Set(await getPendingCodes(gameBiz, account));
+			const accountCacheKey = accountCacheKeyFor(game, account);
 			const accountCodes = new Map(publicCodes);
+			const backfill = new Set();
+			if (cachedCodes.size > 0 && characters.get(accountCacheKey)) {
+				for (const [normalized, code] of incoming) {
+					if (!accountCodes.has(normalized) && !savedCodes.has(normalized)) {
+						accountCodes.set(normalized, code);
+						backfill.add(normalized);
+					}
+				}
+			}
 			for (const code of savedCodes) {
 				if (!accountCodes.has(code)) {
 					accountCodes.set(code, { code, rewards: []});
@@ -193,8 +263,6 @@ const checkAndRedeem = async (codes, platform) => {
 				continue;
 			}
 
-			const identity = getRedemptionAccount(account);
-			const accountCacheKey = `${game.cacheKey}:${identity.region}:${identity.uid}`;
 			const completedCodes = new Set(await getCachedCodes(accountCacheKey));
 			completedByAccount.push(completedCodes);
 
@@ -213,7 +281,7 @@ const checkAndRedeem = async (codes, platform) => {
 
 				let result;
 				try {
-					result = await redeemWithRefresh(account, code.code, () => redeemCodes(account, code), { automatic: true, persist: false });
+					result = await redeemWithRefresh(account, code.code, () => redeemCodes(account, code, { persist: !backfill.has(normalized) }), { automatic: true, persist: false });
 				}
 				catch {
 					result = { success: false, reason: "Redemption request failed; will retry on the next run." };
@@ -240,7 +308,7 @@ const checkAndRedeem = async (codes, platform) => {
 				if (result.success) {
 					success.push({ account, code });
 				}
-				else if (!result.alreadyRedeemed) {
+				else if (!result.alreadyRedeemed && !(backfill.has(normalized) && result.retcode === -2017)) {
 					failed.push({
 						account,
 						code,
@@ -263,40 +331,6 @@ const checkAndRedeem = async (codes, platform) => {
 		failed,
 		manual
 	};
-};
-
-const checkCachedCodes = async (codes, games) => {
-	const newCodes = {};
-
-	for (const game of games) {
-		const incomingCodes = Array.isArray(codes[game.key]) ? codes[game.key] : [];
-
-		if (incomingCodes.length === 0) {
-			newCodes[game.key] = [];
-			continue;
-		}
-
-		const cachedCodes = await getCachedCodes(game.cacheKey);
-		if (cachedCodes.length === 0) {
-			const cachedValues = incomingCodes
-				.map(formatCodeValue)
-				.filter(Boolean);
-
-			await app.Cache.set({
-				key: game.cacheKey,
-				value: cachedValues
-			});
-			newCodes[game.key] = [];
-			continue;
-		}
-
-		newCodes[game.key] = incomingCodes.filter((code) => {
-			const normalized = formatCodeValue(code);
-			return normalized && !cachedCodes.includes(normalized);
-		});
-	}
-
-	return newCodes;
 };
 
 module.exports = {

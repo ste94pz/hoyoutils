@@ -534,7 +534,7 @@ module.exports = class HoyoLab {
 			return { success: false, data: { reason: t("No linked Tears of Themis character found. Link your game character to this HoYoverse account first.") } };
 		}
 
-		if (!force && await wasRedeemed(REDEMPTION_GAME_BIZ[account.platform], account.uid, code)) {
+		if (!force && await wasRedeemed(REDEMPTION_GAME_BIZ[account.platform], account.uid, code, account.region)) {
 			return { success: false, alreadyRedeemed: true };
 		}
 		const res = await redeemWithRefresh(account, code, () => platform.redeemCode(account, code, { force }));

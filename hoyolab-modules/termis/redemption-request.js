@@ -53,7 +53,7 @@ const getRole = async (account, { skipCookieRecovery = false } = {}) => {
 const redeemCode = async (account, code, options) => {
 	const discovery = await getRole(account, { skipCookieRecovery: true });
 	if (!discovery.success) {
-		if (discovery.loginExpired) {
+		if (discovery.loginExpired && options?.persist !== false) {
 			await savePendingCode(GAME_BIZ, account, code);
 		}
 		return discovery;
@@ -83,7 +83,7 @@ const redeemCode = async (account, code, options) => {
 			Cookie: account.cookie,
 			"x-rpc-language": getGiftLanguage()
 		}
-	}, { ...options, profile: "HoYoLabDesktopWeb", persist: true, queueAccount: account });
+	}, { persist: true, ...options, profile: "HoYoLabDesktopWeb", queueAccount: account });
 	if (res.alreadyRedeemed) {
 		return { success: false, alreadyRedeemed: true };
 	}

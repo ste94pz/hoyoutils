@@ -52,8 +52,8 @@ const fetchData = async () => {
 	}));
 };
 
-const redeemCodes = async (accountData, code) => {
-	const res = await requestRedemption(accountData, code.code, REDEMPTION_URL, { persist: true });
+const redeemCodes = async (accountData, code, { persist = true } = {}) => {
+	const res = await requestRedemption(accountData, code.code, REDEMPTION_URL, { persist });
 
 	if (res.alreadyRedeemed) {
 		return { success: false, alreadyRedeemed: true };

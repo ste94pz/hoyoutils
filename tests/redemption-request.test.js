@@ -297,6 +297,7 @@ for (const [retcode, message, kept] of [
 	[-2017, "Already used", false],
 	[-2011, "Level too low", false],
 	[-1048, "API system is busy, please try again later.", true],
+	[-90001, "Unrecognized response", true],
 	[-1071, "Accedi prima al tuo account", true],
 	[-100, "Please log in", true]
 ]) {
@@ -306,7 +307,7 @@ for (const [retcode, message, kept] of [
 		await h.request(options("REWARD"), { persist: true });
 		assert.equal(h.calls.length, 1);
 		assert.equal((await h.request.getPendingCodes("nap_global", account)).length, kept ? 1 : 0);
-		assert.equal(await h.request.wasRedeemed("nap_global", account.uid, "reward"), retcode === 0 || retcode === -2017);
+		assert.equal(await h.request.wasRedeemed("nap_global", account.uid, "reward", account.region), retcode === 0 || retcode === -2017);
 	});
 }
 
@@ -429,4 +430,109 @@ test("jittered cooldowns share the canonical account across HTTP profiles and pa
 	assert.deepEqual({ ...h.calls[1].searchParams }, second.searchParams);
 	assert.equal(h.calls[1].json, undefined);
 	assert.deepEqual(await h.request.getPendingCodes("tot_global", canonical), []);
+});
+
+test("public backfill records the upgrade baseline and only submits active codes for new characters", async () => {
+	const h = harness(new Map([["genshin-code", ["ACTIVE", "ALREADY_USED", "NO_LONGER_ACTIVE"]]]));
+	const existing = { ...account, platform: "genshin" };
+	const added = { ...existing, uid: "555", region: "os_euro" };
+	const catalog = { genshin: [{ code: "active" }, { code: "ALREADY_USED" }]};
+	h.state.accounts = [existing];
+	const cron = h.load("crons/code-redeem/utils.js");
+	await cron.checkAndRedeem(catalog, "genshin");
+	assert.equal(h.calls.length, 0, "an older account may have no individual history");
+
+	h.state.accounts.push(added);
+	h.state.respond = async ({ searchParams }) => searchParams.cdkey === "ALREADY_USED"
+		? response(-2017, "Already used")
+		: response();
+	const result = await cron.checkAndRedeem(catalog, "genshin");
+	assert.equal(result.success.length, 1);
+	assert.equal(result.failed.length, 0);
+	assert.deepEqual(h.calls.map(({ searchParams: { uid, region, cdkey } }) => [uid, region, cdkey]), [
+		["555", "os_euro", "active"], ["555", "os_euro", "ALREADY_USED"]
+	]);
+
+	h.state.accounts = [existing];
+	await cron.checkAndRedeem(catalog, "genshin");
+	const restarted = harness(h.store);
+	restarted.state.accounts = [existing, added];
+	await restarted.load("crons/code-redeem/utils.js").checkAndRedeem(catalog, "genshin");
+	assert.equal(restarted.calls.length, 0, "removal, restart and reactivation preserve completion");
+});
+
+test("first installation seeds the catalog and legacy history survives later discovery", async () => {
+	const h = harness();
+	const existing = { ...account, platform: "genshin" };
+	const legacy = { ...existing, uid: "legacy" };
+	const catalog = { genshin: [{ code: "FIRST" }, { code: "ANOTHER" }]};
+	h.state.accounts = [existing];
+	const cron = h.load("crons/code-redeem/utils.js");
+	await cron.checkAndRedeem(catalog, "genshin");
+	h.store.set("genshin-code:test:legacy", ["ANOTHER"]);
+	h.state.accounts.push(legacy);
+	await cron.checkAndRedeem(catalog, "genshin");
+	assert.equal(h.calls.length, 0);
+	assert.deepEqual(Array.from(h.store.get("genshin-code")), ["FIRST", "ANOTHER"]);
+});
+
+test("public backfill preserves queued rewards, respects disabled accounts and retries unknown retcodes only while listed", async () => {
+	const h = harness(new Map([["genshin-code", ["ACTIVE"]]]));
+	const existing = { ...account, platform: "genshin" };
+	const added = { ...existing, uid: "555", redeemCode: false };
+	const pending = "redemption:pending:hk4e_global:test:123";
+	h.store.set(pending, ["EVENT_REWARD"]);
+	h.state.accounts = [existing];
+	h.state.respond = async () => response(-1048, "temporary");
+	const cron = h.load("crons/code-redeem/utils.js");
+	await cron.checkAndRedeem({}, "genshin");
+	assert.deepEqual(Array.from(h.store.get(pending)), ["EVENT_REWARD"]);
+
+	h.state.accounts.push(added);
+	const catalog = { genshin: [{ code: "ACTIVE" }]};
+	h.calls.length = 0;
+	await cron.checkAndRedeem(catalog, "genshin");
+	assert.deepEqual(h.calls.map(call => call.searchParams.cdkey), ["EVENT_REWARD"]);
+	added.redeemCode = true;
+	h.state.respond = async ({ searchParams }) => searchParams.cdkey === "EVENT_REWARD" ? response() : response(-90001);
+	await cron.checkAndRedeem(catalog, "genshin");
+	assert.equal(h.calls.at(-1).searchParams.cdkey, "ACTIVE");
+	const count = h.calls.length;
+	await cron.checkAndRedeem({}, "genshin");
+	assert.equal(h.calls.length, count);
+	h.state.respond = async () => response();
+	await cron.checkAndRedeem(catalog, "genshin");
+	assert.equal(h.calls.at(-1).searchParams.cdkey, "ACTIVE");
+	assert.equal(h.calls.length, count + 1);
+});
+
+test("a refreshed redemption cookie can recover public backfill through a shared queue", async () => {
+	const h = harness(new Map([["genshin-code", ["ACTIVE"]]]));
+	const existing = { ...account, platform: "genshin" };
+	const added = { ...existing, uid: "555" };
+	const cron = h.load("crons/code-redeem/utils.js");
+	h.state.accounts = [existing];
+	const catalog = { genshin: [{ code: "ACTIVE" }]};
+	await cron.checkAndRedeem(catalog, "genshin");
+	h.state.accounts.push(added);
+	h.state.respond = async data => data.headers.Cookie === "recovered" ? response() : response(-100, "Please log in");
+	h.state.refresh = async () => {
+		added.cookie = "recovered";
+		return true;
+	};
+	const result = await cron.checkAndRedeem(catalog, "genshin");
+	assert.equal(result.success.length, 1);
+	assert.equal(h.calls.length, 2);
+	assert.ok(h.calls[1].at - h.calls[0].at >= 6000);
+});
+
+test("redemption history separates server regions and keeps legacy UID-only duplicate protection", async () => {
+	const h = harness();
+	await h.request(options("SAME"), { persist: true });
+	await h.request(options("same", { region: "other" }), { persist: true });
+	assert.equal(h.calls.length, 2);
+	assert.equal((await h.request(options("same"))).alreadyRedeemed, true);
+	h.store.set("redemption:redeemed:nap_global:123:LEGACY", true);
+	assert.equal((await h.request(options("legacy", { region: "other" }))).alreadyRedeemed, true);
+	assert.equal(h.calls.length, 2);
 });

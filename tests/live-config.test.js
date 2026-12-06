@@ -865,3 +865,65 @@ test("adding and removing Petit Planet leaves other check-in schedulers and Smar
 	assert.equal(smartNotes.registration(game, game.accounts[0]), registration);
 	assert.equal(registration.timer, notesTimer);
 });
+
+test("the public-code job sees new and reactivated characters through live reload", async t => {
+	const Config = require("../classes/config.js");
+	const Got = require("../classes/got.js");
+	const HoyoLab = require("../hoyolab-modules/template.js");
+	const Platform = require("../platforms/template.js");
+	const Genshin = require("../hoyolab-modules/genshin/index.js");
+	const { applyRuntime } = require("../object/runtime-config.js");
+	const { checkAndRedeem } = require("../crons/code-redeem/utils.js");
+	const prior = [globalThis.app, Config.data, HoyoLab.list, Platform.list];
+	const storage = new Map([["genshin-code", ["ACTIVE"]]]);
+	globalThis.app = {
+		Config,
+		Got: await Got.initialize(),
+		HoyoLab,
+		Platform,
+		Error: require("../object/error.js"),
+		RegionalTaskManager: require("../object/regional-task-manager.js"),
+		Utils: new (require("../singleton/utils.js"))(),
+		Logger: {
+			info () {},
+			warn () {},
+			error () {}
+		},
+		Cache: {
+			get: async key => structuredClone(storage.get(key)),
+			set: async ({ key, value }) => storage.set(key, structuredClone(value))
+		}
+	};
+	t.after(() => {
+		[globalThis.app, Config.data, HoyoLab.list, Platform.list] = prior;
+	});
+	t.mock.method(Genshin.prototype, "login", async function () {
+		this.accounts.push(...this.data.map(({ character, ...account }) => ({ ...account, ...character, platform: this.name })));
+	});
+	const redeem = t.mock.method(require("../crons/code-redeem/genshin.js"), "redeemCodes", async () => ({ success: true }));
+	const account = (uid, region) => ({
+		character: { uid, region },
+		cookie: "ltuid_v2=11; ltmid_v2=synthetic; ltoken_v2=synthetic; cookie_token_v2=gift; account_mid_v2=synthetic; account_id_v2=11",
+		redeemCode: true
+	});
+	const first = account("101", "os_euro");
+	const second = account("202", "os_usa");
+	const settings = data => ({
+		accounts: [{ type: "genshin", id: 1, active: true, data }],
+		platforms: [{ type: "telegram", active: false }],
+		crons: { whitelist: ["disabled-job"]}
+	});
+	const catalog = { genshin: [{ code: "ACTIVE" }]};
+	let current = await applyRuntime(settings([first]));
+	assert.equal((await checkAndRedeem(catalog, "genshin")).success.length, 0);
+
+	current = await applyRuntime(settings([first, second]), current);
+	assert.deepEqual((await checkAndRedeem(catalog, "genshin")).success.map(({ account }) => account.uid), ["202"]);
+	assert.equal(redeem.mock.calls[0].arguments[0].region, "os_usa");
+
+	current = await applyRuntime(settings([first]), current);
+	assert.equal((await checkAndRedeem(catalog, "genshin")).success.length, 0);
+	await applyRuntime(settings([first, second]), current);
+	assert.equal((await checkAndRedeem(catalog, "genshin")).success.length, 0);
+	assert.equal(redeem.mock.callCount(), 1);
+});

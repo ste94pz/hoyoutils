@@ -7,7 +7,6 @@ const queues = new Map();
 const codeRequests = new Map();
 const pendingWrites = new Map();
 const nextRequestAt = new Map();
-const TEMPORARY_REDEMPTION_ERRORS = new Set([-1048, -2016]);
 const FINAL_REDEMPTION_ERRORS = new Set([-2001, -2003, -2006, -2017]);
 const REQUEST_INTERVAL = 6000;
 const LOGIN_RETRY_DELAY = 30 * 60 * 1000;
@@ -25,9 +24,7 @@ const isRedemptionLoginExpired = result => result.statusCode === 401
 		&& (result.loginExpired ?? isCookieRejection(result)));
 
 const isTemporaryFailure = (res) => res.statusCode !== 200
-	|| typeof res.body?.retcode !== "number"
-	|| TEMPORARY_REDEMPTION_ERRORS.has(res.body.retcode)
-	|| isRedemptionLoginExpired(res.body);
+	|| (res.body?.retcode !== 0 && res.body?.retcode !== -2011 && !FINAL_REDEMPTION_ERRORS.has(res.body?.retcode));
 
 const redemptionHttpFailure = ({ statusCode }, onFailure = () => ({ success: false })) => statusCode === 401
 	? { success: false, loginExpired: true, statusCode }
@@ -38,9 +35,17 @@ const accountKey = (gameBiz, account) => {
 	return `${gameBiz}:${identity.region}:${identity.uid}`;
 };
 const pendingKey = (key) => `redemption:pending:${key}`;
-const redeemedKey = (gameBiz, uid, code) => `redemption:redeemed:${gameBiz}:${uid}:${code}`;
-const wasRedeemed = async (gameBiz, uid, code) => Boolean(gameBiz && uid
-	&& await app.Cache.get(redeemedKey(gameBiz, uid, String(code).toUpperCase())) === true);
+const redeemedKey = (gameBiz, uid, code, region) => `redemption:redeemed:${gameBiz}:${region}:${uid}:${code}`;
+const wasRedeemed = async (gameBiz, uid, code, region) => {
+	if (!gameBiz || !uid) {
+		return false;
+	}
+	const normalized = String(code).toUpperCase();
+	const legacyKey = `redemption:redeemed:${gameBiz}:${uid}:${normalized}`;
+	// Older entries did not record a server. Preserve their duplicate protection.
+	return Boolean((region && await app.Cache.get(redeemedKey(gameBiz, uid, normalized, region)) === true)
+		|| await app.Cache.get(legacyKey) === true);
+};
 
 const getPendingCodes = async (gameBiz, account) => {
 	const codes = await app.Cache.get(pendingKey(accountKey(gameBiz, account)));
@@ -107,7 +112,7 @@ const redeemWithRefresh = async (account, code, redeem, { automatic = false, per
 	const key = loginKey(account);
 	const gameBiz = REDEMPTION_GAME_BIZ[account.platform];
 	const cookie = account.cookie;
-	if (automatic && await wasRedeemed(gameBiz, account.uid, code)) {
+	if (automatic && await wasRedeemed(gameBiz, account.uid, code, account.region)) {
 		const pending = accountKey(gameBiz, account);
 		if (!queues.has(pending)) {
 			await updatePending(pending, String(code).toUpperCase(), false);
@@ -172,7 +177,7 @@ const redemptionRequest = async (options, { persist = false, profile = "HoYoLabD
 	const payloadKey = options.json ? "json" : "searchParams";
 	const key = accountKey(params.game_biz, queueAccount ?? params);
 	const code = String(params.cdkey).toUpperCase();
-	const historyKey = redeemedKey(params.game_biz, params.uid, code);
+	const historyKey = redeemedKey(params.game_biz, params.uid, code, params.region);
 	const previous = queues.get(key) ?? Promise.resolve();
 	const sameCode = codeRequests.get(historyKey) ?? Promise.resolve();
 	const saved = persist ? updatePending(key, code, true) : Promise.resolve();
@@ -182,7 +187,7 @@ const redemptionRequest = async (options, { persist = false, profile = "HoYoLabD
 			throw savedResult.reason;
 		}
 
-		if (!force && await wasRedeemed(params.game_biz, params.uid, code)) {
+		if (!force && await wasRedeemed(params.game_biz, params.uid, code, params.region)) {
 			await updatePending(key, code, false);
 			return { alreadyRedeemed: true };
 		}
