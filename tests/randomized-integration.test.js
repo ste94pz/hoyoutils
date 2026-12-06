@@ -45,6 +45,9 @@ const initialize = (crons, definitions = {}, internet = require("../object/inter
 			if (definitions[name]) {
 				return definitions[name];
 			}
+			if (name === "./notes-refresh/index.js") {
+				return require("../crons/notes-refresh/index.js");
+			}
 			return { name: name.split("/")[1], expression: "0 * * * * *", code: () => "existing code" };
 		}
 	};
@@ -58,9 +61,9 @@ test("fixed cron ticks during one outage resume as a single run", async () => {
 		resolve = done;
 	});
 	let runs = 0;
-	const result = initialize({ whitelist: ["stamina"]}, {
-		"./stamina/index.js": {
-			name: "stamina",
+	const result = initialize({ whitelist: ["check-in"]}, {
+		"./check-in/index.js": {
+			name: "check-in",
 			expression: "* * * * *",
 			code: () => ++runs
 		}
@@ -76,10 +79,68 @@ test("fixed cron ticks during one outage resume as a single run", async () => {
 	assert.equal(runs, 1);
 });
 
+test("Notes polling is opt-in and uses the selected schedule for supported games", () => {
+	const whitelist = ["notes-refresh"];
+	const games = ["genshin", "honkai", "nap", "starrail", "tot", "nap"];
+	const jobsFor = notesRefresh => initialize({ whitelist, notesRefresh }, {}, undefined, games).jobs;
+	assert.equal(jobsFor(null).length, 0);
+	assert.equal(jobsFor(undefined).length, 0);
+	assert.throws(() => jobsFor({ mode: "wrong" }), /crons.notesRefresh/u);
+	const [fixed] = jobsFor({ mode: "cron", expression: "0 */20 * * * *" });
+	assert.equal(fixed.job.expression, "0 */20 * * * *");
+	for (const schedule of [
+		{ mode: "interval", min: "30m", max: "1h" },
+		{ mode: "daily-window", start: "23:00", end: "02:00" }
+	]) {
+		const [randomized] = jobsFor(schedule);
+		assert.deepEqual(Array.from(randomized.jobs, job => job.name), ["notesRefresh:genshin", "notesRefresh:nap", "notesRefresh:starrail"]);
+		assert.ok(randomized.jobs.every(job => job.options === schedule));
+	}
+	assert.equal(initialize({ blacklist: whitelist, notesRefresh: { mode: "wrong" } }).jobs.length, 9);
+});
+
+test("Notes polling refreshes each character and skips overlapping fixed runs", async t => {
+	const { code } = require("../crons/notes-refresh/index.js");
+	const calls = [];
+	let finish;
+	const pending = new Promise(resolve => {
+		finish = resolve;
+	});
+	const platform = (name, ...accounts) => ({
+		name,
+		accounts,
+		async notes (account, options) {
+			calls.push([account, options]);
+			if (account === "genshin1") {
+				await pending;
+			}
+		}
+	});
+	const previous = globalThis.app;
+	t.after(() => {
+		globalThis.app = previous;
+	});
+	globalThis.app = {
+		HoyoLab: { list: [platform("genshin", "genshin1"), platform("genshin", "genshin2"), platform("nap", "zzz"), platform("honkai", "hi3")]}
+	};
+	const fixed = code();
+	await code();
+	assert.deepEqual(calls, [["genshin1", { fresh: true }]]);
+	finish();
+	await fixed;
+	await code({ gameName: "nap" });
+	assert.deepEqual(calls, [
+		["genshin1", { fresh: true }],
+		["genshin2", { fresh: true }],
+		["zzz", { fresh: true }],
+		["zzz", { fresh: true }]
+	]);
+});
+
 test("legacy strings and cron mode preserve fixed definitions and overrides", () => {
 	for (const checkIn of ["0 0 1 * * *", { mode: "cron", expression: "0 0 1 * * *" }]) {
 		const result = initialize({ checkIn });
-		assert.equal(result.fixed.length, 12);
+		assert.equal(result.fixed.length, 9);
 		assert.equal(result.fixed[0].expression, "0 0 1 * * *");
 		assert.ok(result.fixed.every(job => job.starts === undefined));
 		assert.equal(result.fixed[0].code(), "existing code");
@@ -88,28 +149,28 @@ test("legacy strings and cron mode preserve fixed definitions and overrides", ()
 		assert.deepEqual(Array.from(result.jobs, entry => entry.job), result.fixed);
 		assert.equal(Object.hasOwn(result.jobs, "job"), false);
 	}
-	assert.equal(initialize({}).fixed.length, 12);
-	assert.equal(initialize({ giftCodeRedeem: { mode: "retired" }, blacklist: ["gift-code-redeem"]}).fixed.length, 12);
+	assert.equal(initialize({}).fixed.length, 9);
+	assert.equal(initialize({ giftCodeRedeem: { mode: "retired" }, blacklist: ["gift-code-redeem"]}).fixed.length, 9);
 	assert.equal(initialize({ whitelist: ["gift-code-redeem"]}).fixed.length, 0);
-	assert.equal(initialize({ updateCookie: { mode: "retired" } }).fixed.length, 12);
+	assert.equal(initialize({ updateCookie: { mode: "retired" } }).fixed.length, 9);
 	assert.equal(initialize({ whitelist: ["update-cookie"]}).fixed.length, 0);
-	assert.throws(() => initialize({ expedition: { mode: "interval", min: "299s", max: "1h" } }), /crons.expedition:.*at least 5 minutes/);
+	assert.throws(() => initialize({ checkIn: { mode: "interval", min: "299s", max: "1h" } }), /crons.checkIn:.*at least 5 minutes/);
 	assert.equal(initialize({ checkIn: "" }).fixed[0].expression, "0 * * * * *");
 });
 
 test("randomized modes replace selected crons and respect existing filters", () => {
 	const settings = { checkIn: { mode: "interval", min: "30m", max: "1h" } };
 	const result = initialize(settings);
-	assert.equal(result.fixed.length, 11);
+	assert.equal(result.fixed.length, 8);
 	assert.ok(result.jobs[0].jobs[0] instanceof schedulerModule.RandomizedScheduler);
 	assert.equal(result.jobs[0].jobs[0].stopped, true); // Started only after clients initialize.
 	assert.equal(result.jobs[0].jobs[0].code(), "existing code");
-	assert.equal(initialize({ ...settings, blacklist: ["check-in"]}).jobs.length, 11);
-	assert.equal(initialize({ ...settings, whitelist: ["expedition"]}).fixed.length, 1);
-	assert.throws(() => initialize({ blacklist: ["check-in"], whitelist: ["expedition"]}));
+	assert.equal(initialize({ ...settings, blacklist: ["check-in"]}).jobs.length, 8);
+	assert.equal(initialize({ ...settings, whitelist: ["code-redeem"]}).fixed.length, 1);
+	assert.throws(() => initialize({ blacklist: ["check-in"], whitelist: ["code-redeem"]}));
 	assert.throws(() => initialize({ checkIn: { mode: "unknown" } }), /mode must be/);
 	assert.throws(() => initialize({ randomization: settings }), /Move crons.randomization/);
-	assert.equal(initialize({ checkIn: { mode: "daily-window", start: "23:00", end: "01:00" } }).fixed.length, 11);
+	assert.equal(initialize({ checkIn: { mode: "daily-window", start: "23:00", end: "01:00" } }).fixed.length, 8);
 });
 
 test("one randomized schedule draws, executes and persists independently for each game", async () => {
@@ -150,20 +211,21 @@ test("one randomized schedule draws, executes and persists independently for eac
 test("default config uses cron objects with unchanged expressions", () => {
 	const config = JSON5.parse(fs.readFileSync(path.join(__dirname, "../default.config.json5"), "utf8"));
 	const result = initialize(config.crons);
-	assert.equal(result.fixed.length, 12);
+	assert.equal(result.fixed.length, 9);
 	assert.equal(result.fixed[0].expression, "0 0 0 * * *");
-	assert.equal(result.fixed[3].expression, "0 */30 * * * *");
+	assert.equal(result.fixed[3].expression, "0 0 11 * * *");
+	assert.equal(initialize({ whitelist: ["stamina", "expedition", "realm-currency"]}).jobs.length, 0);
 	assert.equal(Object.hasOwn(config.crons, "randomization"), false);
 });
 
 test("excluded jobs do not validate their unused schedules or jitter", () => {
 	const invalidSchedules = ["invalid", { mode: "unknown" }, { mode: "interval", min: "1s", max: "1h" }];
 	for (const checkIn of invalidSchedules) {
-		assert.equal(initialize({ whitelist: ["expedition"], checkIn }).jobs.length, 1);
-		assert.equal(initialize({ blacklist: ["check-in"], checkIn }).jobs.length, 11);
+		assert.equal(initialize({ whitelist: ["code-redeem"], checkIn }).jobs.length, 1);
+		assert.equal(initialize({ blacklist: ["check-in"], checkIn }).jobs.length, 8);
 		assert.throws(() => initialize({ checkIn }), /crons.checkIn/);
 	}
-	assert.equal(initialize({ whitelist: ["expedition"], mimo: { mode: "interval", min: "30m", max: "1h" }, mimoJitter: 10 }).jobs.length, 1);
+	assert.equal(initialize({ whitelist: ["code-redeem"], mimo: { mode: "interval", min: "30m", max: "1h" }, mimoJitter: 10 }).jobs.length, 1);
 });
 
 test("internal fixed schedules ignore legacy strings and reject schedule objects", () => {
@@ -176,7 +238,7 @@ test("internal fixed schedules ignore legacy strings and reject schedule objects
 		assert.equal(result.fixed[0].code(), "existing code");
 		for (const options of [{ mode: "interval", min: "30m", max: "1h" }, { mode: "daily-window", start: "00:30", end: "02:00" }, { mode: "cron", expression: "0 0 1 * * *" }]) {
 			assert.throws(() => initialize({ whitelist: [name], [key]: options }), /built-in fixed schedule/);
-			assert.equal(initialize({ whitelist: ["expedition"], [key]: options }).jobs.length, 1);
+			assert.equal(initialize({ whitelist: ["code-redeem"], [key]: options }).jobs.length, 1);
 		}
 	}
 });
@@ -219,6 +281,7 @@ test("setup round-trips advanced cron and Telegram webhook settings", () => {
 		mimoJitter: 10,
 		hilichurlJitter: 20,
 		mimo: { mode: "cron", expression: "0 0 */6 * * *" },
+		notesRefresh: { mode: "interval", min: "15m", max: "30m" },
 		futureOption: { keep: true }
 	};
 	context.applyCronConfig({ ...crons, giftCodeRedeem: "0 */3 * * *" });
@@ -230,7 +293,7 @@ test("setup round-trips advanced cron and Telegram webhook settings", () => {
 	assert.equal(telegram().chatId, -42);
 	assert.deepEqual(telegram().webhook, webhook);
 	for (const [key, value] of Object.entries(crons)) {
-		assert.deepEqual(exported.crons[key], value);
+		assert.deepEqual(exported.crons[key], ["stamina", "expedition"].includes(key) ? undefined : value);
 	}
 	assert.equal(Object.hasOwn(exported.crons, "giftCodeRedeem"), false);
 	context.applyCronConfig({});
@@ -238,8 +301,9 @@ test("setup round-trips advanced cron and Telegram webhook settings", () => {
 	context.generateConfig();
 	assert.equal(telegram().mode, "polling");
 	assert.equal(Object.hasOwn(telegram(), "webhook"), false);
-	assert.equal(exported.crons.expedition.mode, "cron");
+	assert.equal(Object.hasOwn(exported.crons, "expedition"), false);
 	assert.equal(Object.hasOwn(exported.crons, "futureOption"), false);
+	assert.equal(exported.crons.notesRefresh, null);
 	context.applyCronConfig({ checkIn: "0 0 3 * * *" });
 	context.generateConfig();
 	assert.deepEqual(exported.crons.checkIn, { mode: "cron", expression: "0 0 3 * * *" });

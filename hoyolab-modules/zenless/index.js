@@ -3,6 +3,8 @@ const { t } = require("../../localization/index.js");
 
 const checkInDescriptor = require("./check-in-descriptor.js");
 const { runCheckIn } = require("../check-in.js");
+const { staminaMaximum } = require("../notes-alert-settings.js");
+const { staminaTiming } = require("../notes-stamina-timing.js");
 const Notes = require("./notes.js");
 const RedeemCode = require("./redeem-code.js");
 const TravelingMimo = require("./mimo.js");
@@ -11,8 +13,8 @@ const DEFAULT_CONSTANTS = {
 	ACT_ID: checkInDescriptor.actId,
 	successMessage: "Congratulations Proxy! You have successfully checked in today!~",
 	signedMessage: "You have already checked in today, Proxy!~",
-	regenRate: 360,
-	maxStamina: 240,
+	regenRate: staminaTiming.nap.regenRate,
+	maxStamina: staminaMaximum.nap,
 	assets: {
 		author: "Eous",
 		game: "Zenless Zone Zero"
@@ -137,10 +139,8 @@ module.exports = class ZenlessZoneZero extends require("../template.js") {
 					logo: this.#logo,
 					color: this.#color
 				},
-				stamina: {
-					...account.stamina,
-					fired: false
-				},
+				notesAlerts: account.notesAlerts,
+				notesCacheThreshold: account.notesCacheThreshold,
 				shop: {
 					check: account.shopStatus,
 					fired: false
@@ -171,13 +171,13 @@ module.exports = class ZenlessZoneZero extends require("../template.js") {
 		return runCheckIn(this, checkInDescriptor, "No active accounts found for Zenless Zone Zero");
 	}
 
-	async notes (accountData) {
+	async notes (accountData, options) {
 		const rn = new Notes(this, {
 			logo: this.#logo,
 			color: this.#color
 		});
 
-		return await rn.notes(accountData);
+		return await rn.notes(accountData, options);
 	}
 
 	async redeemCode (accountData, code, options) {

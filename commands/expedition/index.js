@@ -1,15 +1,12 @@
+const { countdown } = require("../../hoyolab-modules/notes-display.js");
 const { t, formatStatus } = require("../../localization/index.js");
 
 const getExpeditionEmbedData = async (accounts, game, platformId) => {
 	const data = [];
 	for (const account of accounts) {
-		if (!account.expedition.check) {
-			continue;
-		}
-
 		const platform = app.HoyoLab.get(game);
-		const notes = await platform.notes(account);
-		if (notes.success === false) {
+		const notes = await platform.notes(account, { fresh: true });
+		if (notes.success === false || !notes.data.expedition) {
 			continue;
 		}
 
@@ -30,7 +27,7 @@ const getExpeditionEmbedData = async (accounts, game, platformId) => {
 		for (const expedition of data) {
 			const expeditionList = expedition.list.map((expedition) => ({
 				name: expedition?.name ?? t("Expedition"),
-				value: t `Status: ${formatStatus(expedition.status)}\nRemaining Time: ${app.Utils.formatTime(expedition.remaining_time)}`
+				value: t `Status: ${formatStatus(expedition.status)}\nRemaining Time: ${countdown(expedition.remaining_time)}`
 			}));
 
 			const embed = {
@@ -54,7 +51,7 @@ const getExpeditionEmbedData = async (accounts, game, platformId) => {
 		let reply = "";
 		for (const expedition of data) {
 			const expeditionList = expedition.list.map((expedition) => (
-				t `${expedition?.name ?? t("Expedition")}: ${formatStatus(expedition.status)} - Remaining Time: ${app.Utils.formatTime(expedition.remaining_time)}`
+				t `${expedition?.name ?? t("Expedition")}: ${formatStatus(expedition.status)} - Remaining Time: ${countdown(expedition.remaining_time)}`
 			));
 
 			reply += `${[
@@ -121,19 +118,18 @@ module.exports = {
 				: { success: false, reply: message };
 		}
 
+		await interaction?.deferReply({ ephemeral: true });
 		const result = await getExpeditionEmbedData(accounts, game, context.platform.id);
 
 		if (interaction) {
 			if (result.length === 0) {
-				return await interaction.reply({
-					content: t("No expedition data found for this type of account."),
-					ephemeral: true
+				return await interaction.editReply({
+					content: t("No expedition data found for this type of account.")
 				});
 			}
 			else {
-				return await interaction.reply({
-					embeds: result,
-					ephemeral: true
+				return await interaction.editReply({
+					embeds: result
 				});
 			}
 		}

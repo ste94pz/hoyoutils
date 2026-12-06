@@ -8,13 +8,13 @@
 		history.replaceState(null, "", location.pathname);
 	}
 
-	async function request (url, draft) {
+	async function request (url, draft, method = draft ? "PUT" : "GET") {
 		const headers = { Authorization: `Bearer ${token ?? ""}` };
 		if (draft) {
 			headers["Content-Type"] = "application/json";
 		}
 		const response = await fetch(url, {
-			method: draft ? "PUT" : "GET",
+			method,
 			headers,
 			body: draft && JSON.stringify(draft)
 		});
@@ -27,6 +27,7 @@
 
 	globalThis.configSession = {
 		files: draft => request("/api/config", draft),
-		template: () => request("/api/config/template")
+		template: () => request("/api/config/template"),
+		notesImpact: draft => request("/api/config/notes-impact", draft, "POST")
 	};
 })();

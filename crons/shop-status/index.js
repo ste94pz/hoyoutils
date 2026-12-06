@@ -17,8 +17,7 @@ module.exports = {
 				continue;
 			}
 
-			await platform.dataCache.invalidateCache(account);
-			const notes = await platform.notes(account);
+			const notes = await platform.notes(account, { fresh: true });
 			if (notes.success === false) {
 				continue;
 			}

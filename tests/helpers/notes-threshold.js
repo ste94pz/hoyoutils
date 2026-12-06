@@ -12,7 +12,7 @@ const { notesKey } = require("./notes-concurrency.js");
 const seedNotesNearThreshold = async (game, replies, cache, noteWithStamina, offset) => {
 	const [account] = game.accounts;
 	const key = notesKey(account);
-	const projectedStamina = account.stamina.threshold + offset;
+	const projectedStamina = account.notesCacheThreshold + offset;
 	replies.push(noteWithStamina(projectedStamina - 1));
 	const initial = await game.notes(account);
 	assert.equal(initial.success, true);
@@ -89,75 +89,40 @@ module.exports = function testNotesThreshold (gameName, setup, card, noteWithSta
 	}
 
 	for (const concurrent of [false, true]) {
-		const scenario = concurrent ? "with a concurrent success" : "without a concurrent fetch";
+		const scenario = concurrent ? "shared between concurrent readers" : "with one reader";
 		test(`${gameName} Notes: a failed refresh at the stamina threshold ${scenario}`, { timeout: 5000 }, async (t) => {
 			const { game, requests, replies, cache, writes } = await setup(t);
 			replies.push(card());
 			await game.login();
-			const { account, key, seed, initial, projectedStamina } = await seedNotesNearThreshold(game, replies, cache, noteWithStamina, 0);
+			const { account, key, seed, projectedStamina } = await seedNotesNearThreshold(game, replies, cache, noteWithStamina, 0);
 			const deleteEntry = t.mock.method(app.Cache, "delete");
-			const ttl = writes[0].expiry;
-			const now = Date.now();
-			const assertProjectionRetained = () => {
+			let join;
+			replies.push(() => {
 				assert.equal(writes.length, 2);
-				assert.equal(deleteEntry.mock.callCount(), 0);
-				assert.equal(writes[1].key, key);
-				assert.equal(now + writes[1].expiry, seed.expires + ttl);
-				assert.equal(writes[1].value.expires, seed.expires);
-				assert.equal(writes[1].value.lastUpdate, now);
 				assert.equal(writes[1].value.stamina.currentStamina, projectedStamina);
-				assert.deepEqual(cache.get(key), writes[1].value);
-			};
-			const freshStamina = 40;
-			const fetchFresh = async () => {
-				replies.push(() => {
-					// At the same clock tick, one projected second rounds back to the threshold.
-					assert.equal(writes.length, 3);
-					assert.equal(writes[2].expiry, writes[1].expiry);
-					assert.equal(writes[2].value.expires, seed.expires);
-					assert.equal(writes[2].value.stamina.currentStamina, projectedStamina);
-					assert.deepEqual(cache.get(key), writes[2].value);
-					return Promise.resolve(noteWithStamina(freshStamina));
-				});
-				const fresh = await game.notes(account);
-				assert.equal(fresh.success, true);
-				assert.equal(fresh.data.stamina.currentStamina, freshStamina);
-				assert.equal(writes.length, 4);
-			};
-
-			replies.push(async () => {
-				assertProjectionRetained();
+				assert.equal(writes[1].value.expires, seed.expires);
 				if (concurrent) {
-					// Complete a second controller call while the first HTTP reply is pending.
-					await fetchFresh();
+					join = game.notes(account);
 				}
-				return { statusCode: 503 };
+				return Promise.resolve({ statusCode: 503 });
 			});
-
 			assert.deepEqual(await game.notes(account), { success: false });
-			assert.equal(requests.length, concurrent ? 4 : 3);
-			assertNotesRequest(requests[2]);
-
 			if (concurrent) {
-				assert.equal(writes.length, 4);
-				assert.deepEqual(cache.get(key), writes[3].value);
-				const hit = await game.notes(account);
-				assert.equal(hit.success, true);
-				assert.equal(hit.data.stamina.currentStamina, freshStamina);
-				assert.deepEqual(hit.data, { ...writes[4].value, assets: initial.data.assets });
-				assert.equal(writes[4].expiry, ttl);
+				assert.deepEqual(await join, { success: false });
 			}
-			else {
-				assertProjectionRetained();
-				await fetchFresh();
-			}
+			assert.equal(requests.length, 3);
+			assertNotesRequest(requests[2]);
+			assert.deepEqual(cache.get(key), writes[1].value);
+			assert.equal(deleteEntry.mock.callCount(), 0);
 
+			replies.push(noteWithStamina(40));
+			const fresh = await game.notes(account);
 			assert.equal(requests.length, 4);
 			assertNotesRequest(requests[3]);
-			assert.equal(deleteEntry.mock.callCount(), 0);
-			assert.equal(writes[3].value.stamina.currentStamina, freshStamina);
-			assert.equal(writes[3].value.expires, now);
-			assert.equal(writes[3].expiry, ttl);
+			assert.equal(fresh.data.stamina.currentStamina, 40);
+			assert.equal(writes.length, 4);
+			assert.equal(writes[3].expiry, writes[0].expiry);
+			assert.deepEqual(cache.get(key), writes[3].value);
 		});
 	}
 
@@ -169,7 +134,7 @@ module.exports = function testNotesThreshold (gameName, setup, card, noteWithSta
 			await game.login();
 			const [account] = game.accounts;
 			const key = notesKey(account);
-			const projectedStamina = account.stamina.threshold - (atThreshold ? 0 : 1);
+			const projectedStamina = account.notesCacheThreshold - (atThreshold ? 0 : 1);
 			const seededAt = Date.now();
 			let now = seededAt;
 			t.mock.method(Date, "now", () => now);

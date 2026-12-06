@@ -3,22 +3,10 @@ const { createServer } = require("node:http");
 const { readFileSync, readdirSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { configFiles, fileLimit } = require("../object/config-editor.js");
-const { prepareRuntime } = require("../object/runtime-config.js");
+const calculateNotesImpact = require("./notes-impact.js");
+const { validateRuntime } = require("../object/runtime-config.js");
 
 const host = "127.0.0.1";
-
-function validateRuntime (config) {
-	globalThis.app ??= {
-		Config: require("../classes/config.js"),
-		Error: require("../object/error.js"),
-		HoyoLab: require("../hoyolab-modules/template.js"),
-		Platform: require("../platforms/template.js"),
-		RegionalTaskManager: require("../object/regional-task-manager.js"),
-		Utils: new (require("../singleton/utils.js"))(),
-		Logger: { info () {}, warn () {}, error () {} }
-	};
-	prepareRuntime(config);
-}
 
 async function readBody (request) {
 	const chunks = [];
@@ -42,6 +30,7 @@ function createConfigurator (path) {
 		["/editor.css", ["setup/editor.css", "text/css"]],
 		["/editor.js", ["setup/editor.js", "application/javascript"]],
 		["/config-session.js", ["setup/config-session.js", "application/javascript"]],
+		["/notes-impact-view.js", ["setup/notes-impact-view.js", "application/javascript"]],
 		["/guided.js", ["setup/guided.js", "application/javascript"]],
 		["/guided-fields.js", ["setup/guided-fields.js", "application/javascript"]],
 		["/secret-references.js", ["object/secret-references.js", "application/javascript"]],
@@ -88,7 +77,7 @@ function createConfigurator (path) {
 		if (request.headers.host !== address || (request.headers.origin && request.headers.origin !== origin)) {
 			return end(403, { error: "Open the local URL printed by the configurator." });
 		}
-		if (request.url !== "/api/config" && request.url !== "/api/config/template") {
+		if (request.url !== "/api/config" && request.url !== "/api/config/template" && request.url !== "/api/config/notes-impact") {
 			const asset = pages.get(request.url);
 			if (request.method !== "GET" || !asset) {
 				return end(404, { error: "Page unavailable." });
@@ -111,8 +100,25 @@ function createConfigurator (path) {
 				}
 				return end(200, { config: readFileSync(resolve(__dirname, "../default.config.json5"), "utf8") });
 			}
+			if (request.url === "/api/config/notes-impact") {
+				if (request.method !== "POST") {
+					return end(405, { error: "Use POST." });
+				}
+				if (request.headers.origin !== origin || request.headers["content-type"] !== "application/json") {
+					return end(403, { error: "Open the local URL printed by the configurator." });
+				}
+				try {
+					return end(200, calculateNotesImpact(await readBody(request)));
+				}
+				catch (e) {
+					const error = e.code === "ERR_NOTES_THRESHOLD_TIME"
+						? e.message
+						: "Check the Notes thresholds and schedule settings to see their impact.";
+					return end(400, { error });
+				}
+			}
 			if (request.method === "GET") {
-				return end(200, files.load());
+				return end(200, files.load(validateRuntime));
 			}
 			if (request.method !== "PUT") {
 				return end(405, { error: "Use GET or PUT." });
@@ -126,6 +132,9 @@ function createConfigurator (path) {
 		catch (e) {
 			if (e.status === 409) {
 				return end(409, { error: e.message });
+			}
+			if (["ERR_NOTES_THRESHOLD_TIME", "ERR_DUPLICATE_NOTES_CHARACTER"].includes(e.code)) {
+				return end(400, { error: e.message });
 			}
 			if (e.code || e instanceof SyntaxError || e instanceof TypeError) {
 				return end(400, { error: "Could not read or save the files. Check directory permissions and the configuration format." });

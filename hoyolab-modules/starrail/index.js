@@ -4,6 +4,8 @@ const { t } = require("../../localization/index.js");
 const checkInDescriptor = require("./check-in-descriptor.js");
 const { runCheckIn } = require("../check-in.js");
 const Diary = require("./diary.js");
+const { staminaMaximum } = require("../notes-alert-settings.js");
+const { staminaTiming } = require("../notes-stamina-timing.js");
 const Notes = require("./notes.js");
 const RedeemCode = require("./redeem-code.js");
 const TravelingMimo = require("./mimo.js");
@@ -12,8 +14,8 @@ const DEFAULT_CONSTANTS = {
 	ACT_ID: checkInDescriptor.actId,
 	successMessage: "You have successfully checked in today, Trailblazer~",
 	signedMessage: "You've already checked in today, Trailblazer~",
-	regenRate: 360,
-	maxStamina: 300,
+	regenRate: staminaTiming.starrail.regenRate,
+	maxStamina: staminaMaximum.starrail,
 	assets: {
 		author: "PomPom",
 		game: "Honkai: Star Rail"
@@ -140,14 +142,8 @@ module.exports = class StarRail extends require("../template.js") {
 					logo: this.#logo,
 					color: this.#color
 				},
-				stamina: {
-					...account.stamina,
-					fired: false
-				},
-				expedition: {
-					...account.expedition,
-					fired: false
-				},
+				notesAlerts: account.notesAlerts,
+				notesCacheThreshold: account.notesCacheThreshold,
 				mimo: {
 					check: account.mimo?.check ?? false,
 					shopPolicy: account.mimo?.shopPolicy ?? null,
@@ -173,13 +169,13 @@ module.exports = class StarRail extends require("../template.js") {
 		return runCheckIn(this, checkInDescriptor, "No active accounts found for Honkai: Star Rail", this.name);
 	}
 
-	async notes (accountData) {
+	async notes (accountData, options) {
 		const rn = new Notes(this, {
 			logo: this.#logo,
 			color: this.#color
 		});
 
-		return await rn.notes(accountData);
+		return await rn.notes(accountData, options);
 	}
 
 	async redeemCode (accountData, code, options) {

@@ -151,10 +151,10 @@ test("setup round-trips explicit and omitted Zenless weekly reminder settings", 
 	}
 });
 
-for (const [type, region, defaultThreshold] of [
-	["genshin", "os_euro", 150],
-	["starrail", "prod_official_eur", 150],
-	["zenless", "prod_gf_eu", 200]
+for (const [type, region] of [
+	["genshin", "os_euro"],
+	["starrail", "prod_official_eur"],
+	["zenless", "prod_gf_eu"]
 ]) {
 	test(`setup round-trips active and legacy accounts for ${type}`, async () => {
 		const setup = createSetup();
@@ -191,7 +191,21 @@ for (const [type, region, defaultThreshold] of [
 		}
 		const data = [active, disabled];
 		const exported = await roundTrip(setup, JSON5.stringify({ accounts: [{ type, active: true, data }]}));
-		assert.deepEqual(exported.accounts.find(account => account.type === type).data, data);
+		const expectedActive = {
+			...active,
+			notesAlerts: {
+				stamina: [0],
+				...(type !== "zenless" && { expedition: ["all"]}),
+				...(type === "genshin" && { realmCurrency: ["full"]})
+			}
+		};
+		const expectedDisabled = { ...disabled, notesAlerts: {} };
+		for (const account of [expectedActive, expectedDisabled]) {
+			delete account.stamina;
+			delete account.expedition;
+			delete account.realm;
+		}
+		assert.deepEqual(exported.accounts.find(account => account.type === type).data, [expectedActive, expectedDisabled]);
 		const reexported = await roundTrip(setup, JSON5.stringify(exported));
 		assert.deepEqual(reexported.accounts, exported.accounts);
 
@@ -202,13 +216,29 @@ for (const [type, region, defaultThreshold] of [
 		const account = legacy.accounts.find(account => account.type === type);
 		assert.equal(account.active, false);
 		assert.deepEqual(account.data, [{
-			...disabled,
+			...expectedDisabled,
 			cookie: "synthetic-legacy",
-			stamina: { check: false, threshold: defaultThreshold, persistent: false },
+			notesAlerts: {},
 			...(type === "genshin" && { hilichurl: { check: false, redeem: true, bindCharacter: false } })
 		}]);
 	});
 }
+
+test("setup round-trips mixed Notes thresholds and writes no legacy schedules", async () => {
+	const setup = createSetup();
+	const notesAlerts = {
+		stamina: [160, "95%", "30m", "full"],
+		expedition: [1, "50%", "1h30m", "all"],
+		realmCurrency: [1500, "90%", "2h"]
+	};
+	const exported = await roundTrip(setup, JSON5.stringify({
+		crons: { realmCurrency: "* * * * *", blacklist: ["realm-currency"]},
+		accounts: [{ type: "genshin", active: true, data: [{ cookie: "synthetic", notesAlerts }]}]
+	}));
+	assert.deepEqual(exported.accounts.find(account => account.type === "genshin").data[0].notesAlerts, notesAlerts);
+	assert.equal(Object.hasOwn(exported.crons, "realmCurrency"), false);
+	assert.deepEqual(exported.crons.blacklist, ["realm-currency"]);
+});
 
 test("setup exports a character and API locale that Apps Script accepts", async () => {
 	const setup = createSetup();
@@ -268,7 +298,9 @@ for (const [language, expected, short] of [
 		});
 		global.app = { Config };
 		const setup = createSetup();
-		let text = JSON5.stringify(language === undefined ? {} : { language });
+		let text = JSON5.stringify({
+			language, accounts: [{ type: "genshin", active: false }], platforms: [{ type: "gotify", active: false }]
+		});
 		process.env.CONFIG_PATH = join(directory, "config.json5");
 		// Check initial config loading, then two complete setup import/export cycles.
 		for (let cycle = 0; cycle < 3; cycle++) {
@@ -358,7 +390,7 @@ test("guided import preserves advanced settings and keeps them attached to the o
 			active: false,
 			data: [{
 				allowedPlatforms: [10],
-				stamina: { threshold: 150, check: false, persistent: false, extra: true }
+				mimo: { check: false, extra: true }
 			}]}, secondGroup]
 	};
 	const roundTripped = await roundTrip(setup, JSON5.stringify(config));
@@ -368,7 +400,7 @@ test("guided import preserves advanced settings and keeps them attached to the o
 	assert.equal(Object.hasOwn(roundTripped, "userAgent"), false);
 	assert.deepEqual(roundTripped.accounts[0].data[0].allowedPlatforms, [10]);
 	assert.equal(roundTripped.accounts[0].id, 11);
-	assert.equal(roundTripped.accounts[0].data[0].stamina.extra, true);
+	assert.equal(roundTripped.accounts[0].data[0].mimo.extra, true);
 	assert.deepEqual(roundTripped.accounts[1], secondGroup);
 	assert.equal(roundTripped.platforms[0].webhook.extra, true);
 	assert.equal(roundTripped.crons.checkIn.extra, "keep");

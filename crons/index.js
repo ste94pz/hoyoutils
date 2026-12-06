@@ -7,28 +7,24 @@ const internet = require("../object/internet-connection.js");
 const CheckIn = require("./check-in/index.js");
 const CodeRedeem = require("./code-redeem/index.js");
 const DailiesReminder = require("./dailies-reminder/index.js");
-const Expedition = require("./expedition/index.js");
 const Hilichurl = require("./hilichurl/index.js");
 const HowlScratchCard = require("./howl-scratch-card/index.js");
 const Mimo = require("./mimo/index.js");
 const MissedCheckIn = require("./missed-check-in/index.js");
-const RealmCurrency = require("./realm-currency/index.js");
+const NotesRefresh = require("./notes-refresh/index.js");
 const ShopStatus = require("./shop-status/index.js");
-const Stamina = require("./stamina/index.js");
 const WeekliesReminder = require("./weeklies-reminder/index.js");
 
 const definitions = [
 	CheckIn,
 	CodeRedeem,
 	DailiesReminder,
-	Expedition,
 	Hilichurl,
 	HowlScratchCard,
 	Mimo,
 	MissedCheckIn,
-	RealmCurrency,
+	NotesRefresh,
 	ShopStatus,
-	Stamina,
 	WeekliesReminder
 ];
 
@@ -85,6 +81,9 @@ const initCrons = (activeGames, settings) => {
 		&& (whitelist.length === 0 || whitelist.includes(definition.name))).map(definition => {
 		const name = app.Utils.convertCase(definition.name, "kebab", "camel");
 		const value = settings[name];
+		if (definition.optional && (value === undefined || value === null)) {
+			return null;
+		}
 		if (FixedScheduleCrons.includes(definition.name)) {
 			if (value && typeof value === "object") {
 				throw new Error(`crons.${name}: this job uses a built-in fixed schedule and does not support schedule objects`);
@@ -93,12 +92,12 @@ const initCrons = (activeGames, settings) => {
 			return { definition, name };
 		}
 		// Existing strings (including empty fallback values) retain their behavior.
-		const options = !value || typeof value === "string"
+		const options = (!definition.optional && !value) || typeof value === "string"
 			? { mode: "cron", expression: value || definition.expression }
 			: value;
 		validate(name, options, settings);
 		return { definition, name, options };
-	});
+	}).filter(Boolean);
 
 	const crons = [];
 	const configuredGames = [...new Set(activeGames)];

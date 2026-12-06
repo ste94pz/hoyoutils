@@ -17,15 +17,17 @@ const AppError = require("./object/error.js");
 const RegionalTaskManager = require("./object/regional-task-manager.js");
 const acquireCacheWriterLock = require("./object/cache-writer-lock.js");
 
-const config = require("./config.js");
-
 (async () => {
 	const start = process.hrtime.bigint();
 
-	const platformsConfig = config.platforms;
-	if (!platformsConfig || platformsConfig.length === 0) {
-		console.warn(t("No platforms configured! Exiting."));
-		process.exit(0);
+	let config;
+	try {
+		config = require("./config.js");
+	}
+	catch {
+		console.error(t("HoYoUtils could not load a valid configuration. Check the configuration and secrets files."));
+		process.exitCode = 1;
+		return;
 	}
 
 	try {
@@ -59,12 +61,6 @@ const config = require("./config.js");
 	const { loadCommands } = require("./commands/index.js");
 	const commands = await loadCommands();
 	await Command.importData(commands.definitions);
-
-	const accountsConfig = config.accounts;
-	if (!accountsConfig || accountsConfig.length === 0) {
-		app.Logger.warn("Client", t("No accounts configured! Exiting."));
-		process.exit(0);
-	}
 
 	Object.assign(app, { Platform, HoyoLab });
 

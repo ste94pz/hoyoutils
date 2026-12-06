@@ -10,8 +10,8 @@ const { acquireFileLock, supportsFileLock } = require("../object/file-lock.js");
 const windowsFiles = require("../object/windows-config-file.js");
 
 const { cookieReference, platformReference } = require("../object/secret-references.js");
-
-const configModule = require.resolve("../config.js");
+const loadConfig = require("../object/config-secrets.js");
+const { configFiles } = require("../object/config-editor.js");
 const windows = process.platform === "win32";
 const posix = { skip: windows };
 
@@ -30,7 +30,6 @@ function fixture (t, config = {}) {
 		else {
 			process.env.CONFIG_PATH = previous;
 		}
-		delete require.cache[configModule];
 		fs.rmSync(directory, { recursive: true, force: true });
 	});
 
@@ -40,8 +39,8 @@ function fixture (t, config = {}) {
 		configPath,
 		configText,
 		load () {
-			delete require.cache[configModule];
-			return require(configModule);
+			configFiles(configPath).recover();
+			return loadConfig(configPath);
 		},
 		writeSecrets (data) {
 			const text = typeof data === "string" ? data : JSON5.stringify(data);
@@ -405,4 +404,86 @@ test("Windows and macOS reserve case variants of the secrets filename", { skip: 
 	const work = fixture(t);
 	const loadConfig = require("../object/config-secrets.js");
 	assert.throws(() => loadConfig(join(work.directory, "SECRETS.JSON5")), /configuration file must be separate/);
+});
+
+test("startup and reload replace legacy Notes settings with thresholds and preserve the secrets file", t => {
+	const legacy = {
+		crons: { stamina: "retired",
+			expedition: "retired",
+			realmCurrency: "retired",
+			blacklist: ["realm-currency"],
+			shopStatus: "0 * * * *" },
+		accounts: [
+			{ type: "genshin",
+				data: [{ cookieKey: "main",
+					stamina: { check: true, threshold: 179.1, persistent: true },
+					expedition: { check: true },
+					realm: { check: true },
+					allowedPlatforms: [4]}]},
+			{ type: "starrail", data: [{ stamina: { check: true, threshold: 200 }, notesAlerts: { stamina: ["90%"]} }]},
+			{ type: "zenless", data: [{ stamina: { check: false, persistent: true } }]}
+		]
+	};
+	const work = fixture(t, legacy);
+	const flatSecrets = { [cookieReference("main")]: "separated-cookie" };
+	const secretText = work.writeSecrets(`// keep formatting\n${JSON5.stringify(flatSecrets)}\n`);
+	const expected = {
+		crons: { blacklist: ["realm-currency"], shopStatus: "0 * * * *" },
+		accounts: [
+			{ type: "genshin",
+				data: [{ cookieKey: "main",
+					allowedPlatforms: [4],
+					notesAlerts: { stamina: [180], expedition: ["all"], realmCurrency: ["full"]} }]},
+			{ type: "starrail", data: [{ notesAlerts: { stamina: ["90%"]} }]},
+			{ type: "zenless", data: [{ notesAlerts: {} }]}
+		]
+	};
+	const migrated = work.load();
+	const text = fs.readFileSync(work.configPath, "utf8");
+	const persisted = structuredClone(expected);
+	const account = persisted.accounts[0].data[0];
+	delete account.cookieKey;
+	account.cookie = cookieReference("main");
+	assert.deepEqual(JSON5.parse(text), persisted);
+	assert.deepEqual(migrated.accounts, expected.accounts);
+	assert.deepEqual(work.load(), migrated);
+	assert.equal(fs.readFileSync(work.configPath, "utf8"), text);
+
+	fs.writeFileSync(work.configPath, work.configText);
+	assert.deepEqual(loadConfig(work.configPath, { reload: true }), migrated);
+	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), secretText);
+	assert.equal(fs.readFileSync(work.configPath, "utf8"), text);
+
+	fs.writeFileSync(work.configPath, work.configText);
+	work.writeSecrets({ cookies: { main: "separated-cookie" } });
+	assert.deepEqual(loadConfig(work.configPath, { reload: true }), migrated);
+	assert.deepEqual(JSON5.parse(fs.readFileSync(work.secretsPath, "utf8")), flatSecrets);
+	assert.deepEqual(JSON5.parse(fs.readFileSync(work.configPath, "utf8")), persisted);
+});
+
+test("an unresolved credential reference prevents a Notes migration from changing either file", t => {
+	const work = fixture(t, { accounts: [{ type: "genshin",
+		data: [{
+			cookie: cookieReference("missing"), stamina: { check: true, threshold: 100 }
+		}]}]});
+	const original = work.writeSecrets("{}");
+	assert.throws(work.load, /Invalid secrets or credential references/u);
+	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
+	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), original);
+});
+
+test("startup and reload validate before rewriting invalid legacy settings", t => {
+	const { validateRuntime } = require("../object/runtime-config.js");
+	const work = fixture(t, {
+		crons: { checkIn: "invalid expression", stamina: "retired" },
+		accounts: [{ type: "genshin", active: false, data: [{ stamina: { check: true, threshold: 160 } }]}],
+		platforms: [{ type: "gotify", active: false }]
+	});
+	const original = `// retain comments on rejection\n${work.configText}`;
+	fs.writeFileSync(work.configPath, original);
+	for (const reload of [false, true]) {
+		assert.throws(() => loadConfig(work.configPath, { validate: validateRuntime, reload }));
+		assert.equal(fs.readFileSync(work.configPath, "utf8"), original);
+		assert.equal(fs.existsSync(work.secretsPath), false);
+	}
 });

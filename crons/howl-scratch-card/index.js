@@ -15,7 +15,7 @@ RegionalTaskManager.registerTask("HowlScratchCard", 21, 0, async (account) => {
 
 	const { data } = notes;
 	const scratchCard = data.cardSign;
-	if (scratchCard === "Completed") {
+	if (scratchCard !== "Not Completed") {
 		return;
 	}
 

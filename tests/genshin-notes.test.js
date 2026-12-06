@@ -126,9 +126,9 @@ for (const language of [undefined, "it-it"]) {
 		assert.equal(account.weekliesCheck, true);
 		assert.equal(account.assets.logo, role.logo);
 		assert.equal(account.assets.notes, game.config.url.notes);
-		assert.equal(account.stamina.fired, false);
-		assert.equal(account.expedition.fired, false);
-		assert.equal(account.realm.fired, false);
+		assert.deepEqual(account.notesAlerts.stamina, [{ unit: "count", value: 100 }]);
+		assert.deepEqual(account.notesAlerts.expedition, [{ unit: "maximum", value: 0 }]);
+		assert.deepEqual(account.notesAlerts.realmCurrency, [{ unit: "maximum", value: 0 }]);
 		const result = await game.notes(account);
 		assert.deepEqual(result, { success: true,
 			data: {
@@ -290,7 +290,7 @@ test("Notes forwards the complete supplied cookie, including fields outside the 
 
 for (const language of ["en-us", "it-it"]) {
 	for (const platformId of [1, 2]) {
-		test(`Notes renders stored point refresh safely, fresh and cached (${language}, platform ${platformId})`, async (t) => {
+		test(`Notes renders stored point refresh safely on manual requests (${language}, platform ${platformId})`, async (t) => {
 			const { setLanguage } = require("../localization/index.js");
 			const { game, replies, requests, cache } = await setup(t, language);
 			setLanguage(language);
@@ -306,7 +306,7 @@ for (const language of ["en-us", "it-it"]) {
 			app.Platform = { get: () => ({ send: async message => sent.push(message) }) };
 			const context = { platform: { id: platformId } };
 			if (platformId === 1) {
-				context.interaction = { reply: async message => sent.push(message) };
+				context.interaction = { deferReply: async () => {}, editReply: async message => sent.push(message) };
 			}
 			const unavailable = language === "it-it" ? "non disponibile" : "Not available";
 			const prefix = language === "it-it" ? "Ripristino tra: " : "Refresh in: ";
@@ -319,15 +319,18 @@ for (const language of ["en-us", "it-it"]) {
 				const valid = [0, "7200", 7200, 300 * 86400, maximum].includes(value);
 				const expected = prefix + (valid ? app.Utils.formatTime(Number(value)) : unavailable);
 				const requestCount = requests.length;
-				for (const cached of [false, true]) {
+				for (let run = 1; run <= 2; run++) {
+					if (run === 2) {
+						replies.push(response);
+					}
 					await require("../commands/notes/index.js").run(context, "genshin");
 					const message = sent.pop();
 					const text = platformId === 1
 						? message.embeds[0].fields.map(field => field.value).join("\n")
 						: message;
 					const rendered = platformId === 1 ? text : text.replace(/\\/g, "");
-					assert.ok(rendered.includes(expected), `${String(value)}, cached=${cached}: ${rendered}`);
-					assert.equal(requests.length, requestCount + 1);
+					assert.ok(rendered.includes(expected), `${String(value)}, run=${run}: ${rendered}`);
+					assert.equal(requests.length, requestCount + run);
 				}
 			}
 		});
@@ -386,10 +389,9 @@ test("Notes: matching role IDs across games retain both snapshots when cold fetc
 	]);
 	assert.equal(cache.get(notesKey(zzz.account)).shop.state, "Open");
 
-	await gi.runManual();
-	await zzz.runManual();
-	assert.match(gi.manualReplies[1].embeds[0].fields[0].value, /^40\/200/);
-	assert.match(zzz.manualReplies[1].embeds[0].fields[0].value, /^75\/240/);
-	assert.equal(zzz.manualReplies[1].embeds[0].fields.find(field => field.name === "Shop Status").value, "Open");
+	const [cachedGenshin, cachedZenless] = await Promise.all([genshin.notes(gi.account), zenless.notes(zzz.account)]);
+	assert.equal(cachedGenshin.data.stamina.maxStamina, 200);
+	assert.equal(cachedZenless.data.stamina.maxStamina, 240);
+	assert.equal(cachedZenless.data.shop.state, "Open");
 	assert.equal(requests.length, 4);
 });

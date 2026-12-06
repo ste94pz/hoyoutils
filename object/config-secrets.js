@@ -3,6 +3,7 @@ const { randomUUID } = require("node:crypto");
 const { basename, dirname, join, resolve } = require("node:path");
 const JSON5 = require("json5");
 const { t, setLanguage } = require("../localization/index.js");
+const { migrateNotesAlerts } = require("../hoyolab-modules/notes-alert-settings.js");
 const { acquireFileLock, supportsFileLock } = require("./file-lock.js");
 
 const journalName = ".hoyoutils-config-transaction.json";
@@ -308,7 +309,8 @@ function load (configPath, secretsPath, { localize = false } = {}) {
 	if (fs.existsSync(journal) || before[0] !== stamp(configPath) || before[1] !== stamp(secretsPath)) {
 		throw changed();
 	}
-	return { config, configStamp: before[0], secretsStamp: before[1], ...prepare(config, secretsPath, secrets) };
+	const migratedNotes = migrateNotesAlerts(config);
+	return { config, configStamp: before[0], secretsStamp: before[1], migratedNotes, ...prepare(config, secretsPath, secrets) };
 }
 
 function lockDirectory (dir) {
@@ -332,10 +334,11 @@ function migrate (configPath, secretsPath, validate) {
 
 	try {
 		const state = load(configPath, secretsPath);
-		if (!state.needsMigration && !state.secretsChanged) {
-			return state;
+		const resolved = resolveCredentials({ ...state, config: structuredClone(state.config) });
+		validate?.(resolved);
+		if (!state.needsMigration && !state.secretsChanged && !state.migratedNotes) {
+			return resolved;
 		}
-		validate?.(resolveCredentials({ ...state, config: structuredClone(state.config) }));
 		try {
 			const stat = fs.lstatSync(configPath);
 			if (!stat.isFile() || stat.nlink !== 1 || stamp(configPath) !== state.configStamp
@@ -347,7 +350,7 @@ function migrate (configPath, secretsPath, validate) {
 				publishFile(secretsPath, serialize(state.secrets), state.secretsStamp === undefined, lock);
 				syncDirectory(dir);
 			}
-			if (state.needsMigration) {
+			if (state.needsMigration || state.migratedNotes) {
 				if (stamp(configPath) !== state.configStamp) {
 					throw new Error();
 				}
@@ -356,9 +359,12 @@ function migrate (configPath, secretsPath, validate) {
 			}
 		}
 		catch {
-			throw new Error(t `Could not finish secrets migration for (${configPath}). Check both files and directory permissions.`);
+			if (state.needsMigration || state.secretsChanged) {
+				throw new Error(t `Could not finish secrets migration for (${configPath}). Check both files and directory permissions.`);
+			}
+			throw new Error(t("Could not save the Notes configuration migration. Check the configuration directory permissions."));
 		}
-		return state;
+		return resolved;
 	}
 	finally {
 		lock.release();
@@ -416,11 +422,13 @@ function resolveCredentials ({ config, secrets }) {
 
 function loadConfig (path, { reload = false, validate } = {}) {
 	const { configPath, secretsPath } = paths(path);
-	let state = load(configPath, secretsPath, { localize: !reload });
-	if (state.needsMigration || state.secretsChanged) {
-		state = migrate(configPath, secretsPath, validate);
+	const state = load(configPath, secretsPath, { localize: !reload });
+	if (state.needsMigration || state.secretsChanged || state.migratedNotes) {
+		return migrate(configPath, secretsPath, validate);
 	}
-	return resolveCredentials(state);
+	const config = resolveCredentials(state);
+	validate?.(config);
+	return config;
 }
 
 module.exports = Object.assign(loadConfig, { paths, prepare, resolveCredentials, readSecrets, serialize, journalName, publishFile, syncDirectory, lockDirectory });

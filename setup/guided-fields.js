@@ -71,6 +71,7 @@
 		hilichurl: "Hilichurl Workshop",
 		hilichurlJitter: "Hilichurl random delay",
 		missedCheckIn: "Missed check-in",
+		notesRefresh: "Realtime Notes polling",
 		realmCurrency: "Realm currency",
 		shopStatus: "Video store status",
 		stamina: "Stamina",
@@ -78,7 +79,7 @@
 		redeemCode: "Redeem codes",
 		realm: "Serenitea Pot",
 		check: "Check",
-		persistent: "Repeat notifications",
+		notesAlerts: "Realtime Notes Alerts",
 		threshold: "Threshold",
 		redeem: "Redeem",
 		bindCharacter: "Allow character binding",
@@ -97,6 +98,8 @@
 		language: "Locale for HoYoUtils and HoYoLAB, such as en-us or it-it. Save to update the editor language.",
 		allowedPlatforms: "Null sends to all platforms. An empty list sends to none. Otherwise add platform IDs.",
 		dailiesReminderTimeZone: "Enter an IANA time zone, such as Europe/Rome. Null uses the game server time.",
+		notesAlerts: "Use a number, a percentage such as 90%, a duration of at least 5m, or full/all.",
+		notesRefresh: "Set a schedule to refresh Notes periodically, or leave null to disable polling.",
 		character: "Enter both the UID and server region of the character to use.",
 		id: "Platform IDs link credentials and account routing to this platform.",
 		shopPolicy: "Items are evaluated in order. Use the arrow buttons to change priority.",
@@ -138,6 +141,7 @@
 		interval: { min: "30m", max: "1h" },
 		"daily-window": { start: "00:30", end: "02:00" }
 	};
+	const defaultNotesRefresh = { mode: "cron", expression: "0 */30 * * * *" };
 	const priorities = [
 		"checkIn",
 		"codeRedeem",
@@ -230,7 +234,8 @@
 
 			function fieldsFor (value, expected, path) {
 				const key = pathKey(path);
-				const fields = isGroup(expected) ? { ...expected } : {};
+				const schema = key === "crons.notesRefresh" ? defaultNotesRefresh : expected;
+				const fields = isGroup(schema) ? { ...schema } : {};
 				if (/^accounts\.\*\.data\.\*$/u.test(key)) {
 					if (!Object.hasOwn(value, "cookieKey")) {
 						fields.cookie = cookieRefs[0] ?? "";
@@ -238,6 +243,16 @@
 					fields.allowedPlatforms = null;
 					if (config.accounts[path[1]]?.type === "zenless") {
 						fields.weekliesCheck = false;
+					}
+				}
+				if (/^accounts\.\*\.data\.\*\.notesAlerts$/u.test(key)) {
+					fields.stamina = [];
+					const type = config.accounts[path[1]]?.type;
+					if (type === "genshin" || type === "starrail") {
+						fields.expedition = [];
+					}
+					if (type === "genshin") {
+						fields.realmCurrency = [];
 					}
 				}
 				if (key === "platforms.*" && value.type === "telegram") {
@@ -249,7 +264,7 @@
 				if (key === "platforms.*" && value.type === "gotify") {
 					fields.priorities = Object.fromEntries(priorities.map(name => [name, 5]));
 				}
-				if (Object.hasOwn(expected ?? {}, "mode") && /^crons\.[^.]+$/u.test(key)) {
+				if (Object.hasOwn(fields, "mode") && /^crons\.[^.]+$/u.test(key)) {
 					Object.assign(fields, ownValue(scheduleDefaults, value.mode));
 				}
 				return fields;
@@ -359,7 +374,11 @@
 					object(content, value, expected, path);
 				}
 				else if (value === null) {
-					const alternatives = { character: { uid: "", region: "" }, allowedPlatforms: []};
+					const alternatives = {
+						character: { uid: "", region: "" },
+						allowedPlatforms: [],
+						notesRefresh: defaultNotesRefresh
+					};
 					content.append(element("span", "hint", t("Null (default)")), button("Set value", () => {
 						change(structuredClone(ownValue(alternatives, key) ?? ""));
 						redraw(path);
@@ -453,9 +472,10 @@
 							redraw();
 						}, t `Set ${label} to null`));
 					}
-					if (typeof value[key] === "string" && path[0] === "crons" && isGroup(fields[key])) {
+					const scheduleTemplate = key === "notesRefresh" ? defaultNotesRefresh : fields[key];
+					if (typeof value[key] === "string" && path[0] === "crons" && isGroup(scheduleTemplate)) {
 						actions.unshift(button("Change schedule mode", () => {
-							change({ mode: "cron", expression: value[key] || fields[key].expression });
+							change({ mode: "cron", expression: value[key] || scheduleTemplate.expression });
 							redraw([...path, key]);
 						}, t `Change ${label} schedule mode`));
 					}

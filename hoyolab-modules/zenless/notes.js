@@ -13,9 +13,9 @@ module.exports = class RealtimeNotes {
 		this.#color = options.color;
 	}
 
-	async notes (accountData) {
+	async notes (accountData, options) {
 		const assets = { logo: this.#logo, color: this.#color };
-		return await requestNotes(this.#instance, accountData, assets, saveSnapshot => this.#fetchNotes(accountData, saveSnapshot));
+		return await requestNotes(this.#instance, accountData, assets, saveSnapshot => this.#fetchNotes(accountData, saveSnapshot), options);
 	}
 
 	async #fetchNotes (accountData, saveSnapshot) {
@@ -62,20 +62,25 @@ module.exports = class RealtimeNotes {
 		}
 
 		const data = res.body.data;
-		if (!data) {
+		if (!data || typeof data !== "object" || Array.isArray(data)) {
 			return { success: false, error: t("No data received from API") };
 		}
 
 		// Howl daily scratch card.
-		const cardSign = (data.card_sign && data.card_sign === "CardSignDone") ? "Completed" : "Not Completed";
-
-		const stamina = data.energy
-			? { currentStamina: data.energy.progress?.current ?? 0, maxStamina: data.energy.progress?.max ?? 0, recoveryTime: data.energy.restore ?? 0 }
+		const cardSign = typeof data.card_sign === "string"
+			? (data.card_sign === "CardSignDone" ? "Completed" : "Not Completed")
 			: null;
 
-		const dailies = data.vitality
-			? { task: data.vitality.current ?? 0, maxTask: data.vitality.max ?? 0 }
-			: null;
+		const stamina = {
+			currentStamina: data.energy?.progress?.current ?? null,
+			maxStamina: data.energy?.progress?.max ?? null,
+			recoveryTime: data.energy?.restore ?? null
+		};
+
+		const dailies = {
+			task: data.vitality?.current ?? null,
+			maxTask: data.vitality?.max ?? null
+		};
 
 		const { num: bounty, total: bountyTotal } = data.bounty_commission ?? {};
 		const { num: surveyPoints, total: surveyPointsTotal } = data.survey_points ?? {};
@@ -88,29 +93,16 @@ module.exports = class RealtimeNotes {
 
 		const shop = data.vhs_sale ? { state: ShopState[data.vhs_sale.sale_state] ?? "Unknown" } : null;
 
-		if (!stamina || !dailies) {
-			app.Logger.warn(`${this.#instance.fullName}:Notes`, {
-				message: t("No necessary data was received from hoyolab"),
-				args: {
-					platform: this.#instance.name,
-					uid: accountData.uid,
-					region: accountData.region,
-					body: res.body
-				}
-			});
-
-			return { success: false };
-		}
 
 		const snapshot = {
 			cardSign,
 			stamina,
 			dailies,
 			weeklies: {
-				bounty: bounty ?? 0,
-				bountyTotal: bountyTotal ?? 0,
-				surveyPoints: surveyPoints ?? 0,
-				surveyPointsTotal: surveyPointsTotal ?? 0
+				bounty: bounty ?? null,
+				bountyTotal: bountyTotal ?? null,
+				surveyPoints: surveyPoints ?? null,
+				surveyPointsTotal: surveyPointsTotal ?? null
 			},
 			weekliesPresence: {
 				bounty: Number.isFinite(bounty) && Number.isFinite(bountyTotal),

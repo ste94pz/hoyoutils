@@ -5,9 +5,9 @@
 Each job has one schedule under `crons`: choose `cron`, `interval`, or
 `daily-window`. Fixed cron schedules remain the default; existing string values
 such as `checkIn: '0 0 0 * * *'` are still supported. Omitted jobs keep their
-built-in schedules.
+built-in schedules. Realtime Notes polling is opt-in.
 
-For check-in, missed check-in, code redemption, expeditions, stamina, and Mimo,
+For check-in, missed check-in, code redemption, Mimo, and Realtime Notes polling,
 `interval` and `daily-window` draw an independent time for each configured,
 supported game. Accounts for the same game use that game's schedule. Each game
 tracks its own next run and daily attempt. Independent draws can coincide.
@@ -47,8 +47,7 @@ connectivity check. HTTP responses such as 429 keep their own backoff.
 
 ```json5
 crons: {
-    stamina: { mode: 'cron', expression: '0 */30 * * * *' },
-    expedition: { mode: 'interval', min: '30m', max: '1h' },
+    codeRedeem: { mode: 'interval', min: '30m', max: '1h' },
     checkIn: { mode: 'daily-window', start: '00:30', end: '02:00' },
 },
 ```
@@ -96,3 +95,112 @@ resumes on the next scheduled run that finds an active season. Set
 The setup generator offers all three modes and exports the unified object
 format, while preserving imported cron options it does not expose. This feature
 provides scheduling variability, not account-safety guarantees.
+
+## Realtime Notes alerts
+
+Set `notesAlerts` on each character's account entry. Omit a statistic or use
+an empty list to disable its alerts. The guided configurator accepts the same
+thresholds as a comma-separated list.
+
+```json5
+notesAlerts: {
+    stamina: [180, '90%', '30m', 'full'],
+    expedition: [1, '50%', '30m', 'all'],
+    realmCurrency: [1500, '90%', '2h', 'full'],
+},
+```
+
+| Statistic | Games | Thresholds |
+| --- | --- | --- |
+| `stamina` | Genshin Impact, Honkai: Star Rail, Zenless Zone Zero | Points, percentage of maximum, time until full, `full` |
+| `expedition` | Genshin Impact, Honkai: Star Rail | Completed count, percentage of listed expeditions, time until the last expedition finishes, `all` |
+| `realmCurrency` | Genshin Impact | Coins, percentage of maximum, time until full, `full` |
+
+A number is an inclusive threshold. Percentages round up to a whole unit.
+An empty expedition list cannot trigger a notification. A duration such as
+`30m` or `1h30m` is the remaining time until the maximum or the last
+expedition finishes. The minimum time threshold is `5m`, and time alerts
+require that the maximum or completion is still ahead. Alerts fire once per
+observed cycle for each destination. If a response first
+confirms several thresholds for the same statistic, one message reports the
+observed progress. The condition rearms after HoYoUtils observes it unmet.
+A destination that failed can still receive the alert on the next fresh
+observation that confirms the condition. Missing fields are unknown and
+cannot rearm an alert. Configure each character once per game and region,
+including characters selected automatically during sign-in.
+
+HoYoUtils schedules verification from each fresh Realtime Notes response and
+checks all enabled thresholds together. Checks due within two minutes can share
+one request. Automatic follow-up checks are at least one minute apart per
+character. At full stamina, the default rediscovery intervals are just
+under 72 minutes for Genshin Impact, 54 minutes for Honkai: Star Rail and
+114 minutes for Zenless Zone Zero. These intervals use minimum spends of 10,
+10 and 20 points respectively and allow for the first regeneration tick to
+occur immediately after the spend. A nearby points or percentage threshold
+can require an earlier check if a minimum spend would only just cross it.
+Stamina alerts based on time remaining also schedule a check at the expected
+end of recovery once their notification window opens.
+
+The scheduler varies check times by up to 30 seconds. It moves rediscovery
+checks earlier and verifies predicted thresholds at or shortly after their
+expected time. Expedition and realm currency rediscovery use a two-hour
+fallback. Any fresh Notes response updates the schedule for that character.
+Changes that occur entirely between two observations can go undetected.
+Failed requests back off and cached projections never trigger alerts.
+Conditions with unknown countdowns still support alerts when a response
+confirms their values. Realm currency time-to-full also estimates when to
+check coin and percentage thresholds. The returned coin count confirms those
+alerts.
+
+At service startup, HoYoUtils schedules a fresh Realtime Notes check per
+character with enabled alerts and a notification destination. The first fresh
+response sends one alert per matching statistic and destination, including
+thresholds already notified before the restart. For example, with stamina
+thresholds of 160, 180, and `full`, a reading of 190/200 sends one alert showing
+190/200. A reading below 160 sends no stamina alert. Later checks use the
+usual per-cycle rules. Reloading the configuration does not repeat the startup
+alerts.
+
+Manual `/notes`, `/stamina`, and `/expedition` fetch a fresh response and
+share an in-flight request. Existing daily, weekly, lottery, and video store
+checks can contribute fresh readings. The Zenless Zone Zero video store check
+still uses its own schedule.
+
+Set `crons.notesRefresh` to refresh Realtime Notes periodically for configured
+Genshin Impact, Honkai: Star Rail and Zenless Zone Zero characters. Omit the
+setting or use `null` to disable polling. Use `notes-refresh` in the cron
+whitelist or blacklist.
+
+Choose one of these schedules:
+
+| Mode | Example value for `crons.notesRefresh` |
+| --- | --- |
+| Fixed cron | `{ mode: 'cron', expression: '0 */30 * * * *' }` |
+| Random interval | `{ mode: 'interval', min: '30m', max: '1h' }` |
+| Daily random window | `{ mode: 'daily-window', start: '00:30', end: '02:00' }` |
+
+Polling fetches a fresh response for each character, including characters
+without smart alerts. It updates the same cache as the manual commands and
+shares requests already in flight for that character. Each fresh response also
+updates the Smart Alerts schedule and can confirm configured thresholds.
+
+On startup, reload, or when the web configurator opens or saves the file,
+HoYoUtils automatically migrates legacy `stamina.check` and `stamina.threshold`,
+`expedition.check`, and `realm.check` to smart conditions. An explicit
+`notesAlerts` object takes precedence. The migration removes the legacy
+account blocks and the `crons.stamina`, `crons.expedition`, and
+`crons.realmCurrency` schedules. HoYoUtils validates the migrated settings
+before writing. The one-time JSON5 rewrite preserves settings
+and discards comments and formatting.
+The job names `stamina`, `expedition`, and `realm-currency` still work in
+cron whitelists and blacklists for those alerts. Configure additional thresholds
+for additional milestones in place of `persistent`.
+
+The guided configurator's **API impact** panel updates from unsaved settings.
+It shows the number of enabled smart thresholds and the estimated Realtime Notes
+checks per week by game and source. Smart checks use an idle week without other
+Notes updates as the reference. The other rows count scheduled opportunities,
+including periodic Notes refreshes and the configured video store schedule.
+These rows can share responses.
+Cache hits and sharing can reduce HTTP calls, while retries or changes in game
+state can increase them. The estimate covers Realtime Notes.

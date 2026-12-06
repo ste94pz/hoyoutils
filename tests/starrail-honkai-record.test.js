@@ -211,7 +211,7 @@ for (const hi3 of [false, true]) {
 			if (!hi3) {
 				assert.equal(account.redeemCode, true);
 				assert.equal(account.weekliesCheck, true);
-				assert.equal(account.expedition.fired, false);
+				assert.deepEqual(account.notesAlerts.expedition, [{ unit: "maximum", value: 0 }]);
 				replies.push(dailyNote());
 				const result = await game.notes(account);
 				assert.deepEqual(result.data.stamina, { currentStamina: 40,
@@ -353,7 +353,7 @@ for (const platformId of [1, 2]) {
 		app.Platform = { get: () => ({ send: async message => sent.push(message) }) };
 		const context = { platform: { id: platformId } };
 		if (platformId === 1) {
-			context.interaction = { reply: async message => sent.push(message) };
+			context.interaction = { deferReply: async () => {}, editReply: async message => sent.push(message) };
 		}
 		await require("../commands/notes/index.js").run(context, "starrail");
 		assert.equal(sent.length, 1);

@@ -1,3 +1,4 @@
+const { progress, countdown } = require("../../hoyolab-modules/notes-display.js");
 const { t } = require("../../localization/index.js");
 
 const remind = async (account) => {
@@ -12,13 +13,12 @@ const remind = async (account) => {
 	}
 
 	const { data } = notes;
-	const current = Math.floor(data.stamina.currentStamina);
-	const max = data.stamina.maxStamina;
-	const delta = app.Utils.formatTime(data.stamina.recoveryTime);
-
-	if (data.dailies.task === data.dailies.maxTask) {
+	const { stamina, dailies } = data;
+	if (!Number.isFinite(Number(dailies.task ?? NaN)) || !Number.isFinite(Number(dailies.maxTask ?? NaN)) || dailies.task === dailies.maxTask) {
 		return;
 	}
+	const energy = progress(stamina.currentStamina, stamina.maxStamina, Math.floor);
+	const delta = countdown(stamina.recoveryTime);
 
 	const platforms = app.Platform.getForAccount(account);
 	const embed = {
@@ -34,7 +34,7 @@ const remind = async (account) => {
 			{ name: t("Username"), value: account.nickname, inline: true },
 			{ name: t("Region"), value: app.HoyoLab.getRegion(account.region), inline: true },
 			{ name: t("Completed Dailies"), value: `${data.dailies.task}/${data.dailies.maxTask}`, inline: true },
-			{ name: t("Current Stamina"), value: `${current}/${max} (${delta})`, inline: true }
+			{ name: t("Current Stamina"), value: `${energy} (${delta})`, inline: true }
 		],
 		timestamp: new Date(),
 		footer: {
@@ -59,7 +59,7 @@ const remind = async (account) => {
 		t `🆔 **UID**: ${account.uid} ${account.nickname}`,
 		t `🌍 **Region**: ${app.HoyoLab.getRegion(account.region)}`,
 		t `📅 **Completed Dailies**: ${data.dailies.task}/${data.dailies.maxTask}`,
-		t `🔋 **Current Stamina**: ${current}/${max} (${delta})`
+		t `🔋 **Current Stamina**: ${energy} (${delta})`
 	].join("\n");
 
 	const escapedMessage = app.Utils.escapeCharacters(messageText);
