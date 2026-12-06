@@ -235,10 +235,7 @@ module.exports = {
 	run: (async function notes (context, game, uid) {
 		const { interaction } = context;
 
-		const supportedGames = app.HoyoLab.supportedGames({ blacklist: [
-			"honkai",
-			"tot"
-		]});
+		const supportedGames = app.HoyoLab.supportedGames({ whitelist: ["genshin", "starrail", "nap"]});
 
 		if (supportedGames.length === 0) {
 			const message = t("There are no accounts available for checking notes.");

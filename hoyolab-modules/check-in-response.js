@@ -3,7 +3,7 @@ const getHttpResponseDiagnostic = require("./http-response-diagnostic.js");
 
 function readOutcome (response, context, httpMessage, retcodeMessage = httpMessage) {
 	const httpFailed = response.statusCode !== 200;
-	if (!httpFailed && response.body.retcode === 0) {
+	if (!httpFailed && response.body?.retcode === 0) {
 		return { success: true };
 	}
 
@@ -15,7 +15,7 @@ function readOutcome (response, context, httpMessage, retcodeMessage = httpMessa
 		success: false,
 		reason: httpFailed
 			? `HTTP ${response.statusCode}`
-			: response.body.message || `retcode ${response.body.retcode}`
+			: response.body?.message || (Number.isInteger(response.body?.retcode) ? `retcode ${response.body.retcode}` : t("Invalid response"))
 	};
 }
 

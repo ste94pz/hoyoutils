@@ -2,7 +2,7 @@ const { t } = require("../localization/index.js");
 
 function buildCheckInFields (message) {
 	const fields = [
-		{ name: "UID", value: message.uid, inline: true },
+		{ name: message.hoyolabUid && !message.characterUid ? "HoYoLAB ID" : "UID", value: message.characterUid ?? message.hoyolabUid ?? message.uid, inline: true },
 		{ name: t("Username"), value: message.username, inline: true },
 		{ name: t("Region"), value: message.region, inline: true }
 	];
@@ -24,7 +24,7 @@ function buildCheckInFields (message) {
 function buildCheckInText (message, title) {
 	const lines = [
 		title,
-		`🆔 **(${message.uid})** ${message.username}`,
+		`🆔 **(${message.characterUid ?? message.hoyolabUid ?? message.uid})** ${message.username}`,
 		t `🌍 **Region:** ${message.region}`
 	];
 

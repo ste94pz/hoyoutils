@@ -37,7 +37,7 @@ const harness = (store = new Map(), samples = [0]) => {
 		Logger: { info () {}, log () {}, debug () {}, warn: (...args) => state.warnings.push(args) },
 		HoyoLab: {
 			parseCookie: value => value,
-			getActiveAccounts: ({ whitelist } = {}) => state.accounts.filter(acc => !whitelist || acc.platform === whitelist),
+			getActiveAccounts: ({ whitelist } = {}) => state.accounts.filter(acc => !whitelist || [whitelist].flat().includes(acc.platform)),
 			refreshStoredCookies: cookie => state.refresh(cookie)
 		},
 		Utils: {

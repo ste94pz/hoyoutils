@@ -50,7 +50,7 @@ module.exports = {
 			required: true,
 			accounts: true,
 			redemption: true,
-			accountBlacklist: ["honkai"]
+			accountWhitelist: ["genshin", "starrail", "nap", "tot"]
 		},
 		{
 			name: "code",
@@ -61,9 +61,7 @@ module.exports = {
 	],
 	run: (async function redeem (context, game, uid, code) {
 		const { interaction } = context;
-		const supportedGames = app.HoyoLab.supportedGames({ blacklist: [
-			"honkai"
-		]});
+		const supportedGames = app.HoyoLab.supportedGames({ whitelist: ["genshin", "starrail", "nap", "tot"]});
 
 		if (supportedGames.length === 0) {
 			if (interaction) {

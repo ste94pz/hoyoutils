@@ -123,7 +123,7 @@ module.exports = class HoyoLab {
 
 			const character = normalizeCharacter(account.character, this.#name);
 
-			if (this.#name === "honkai" || this.#name === "tot") {
+			if (["honkai", "tot", "petit"].includes(this.#name)) {
 				const parsedCookie = this.#parseCookie(account.cookie);
 				if (this.#name === "tot" && account.redeemCode !== undefined && typeof account.redeemCode !== "boolean") {
 					throw new app.Error({ message: t("Invalid redeemCode provided for HoyoLab expected boolean.") });
@@ -139,6 +139,10 @@ module.exports = class HoyoLab {
 					}),
 					allowedPlatforms: account.allowedPlatforms ?? null
 				});
+				if (this.#name === "petit") {
+					normalizeNotesAlerts(account, this.#name);
+					continue;
+				}
 				break;
 			}
 
@@ -247,7 +251,8 @@ module.exports = class HoyoLab {
 			genshin: "GenshinImpact",
 			starrail: "StarRail",
 			nap: "ZenlessZoneZero",
-			tot: "TearsOfThemis"
+			tot: "TearsOfThemis",
+			petit: "PetitPlanet"
 		};
 
 		return nameMap[this.name] || this.name;
@@ -289,7 +294,7 @@ module.exports = class HoyoLab {
 			};
 		}
 
-		if (this.name !== "honkai") {
+		if (!["honkai", "petit"].includes(this.name)) {
 			app.Logger.warn("HoyoLab", t `No cookie_token_v2 or account_mid_v2 found in cookie for ${this.name}. This will disable "redeemCode" functionality.`);
 		}
 
@@ -499,6 +504,9 @@ module.exports = class HoyoLab {
 	}
 
 	static async redeemCode (game, uid, code, { force = false } = {}) {
+		if (game === "petit") {
+			return { success: false, data: { reason: t("Code redemption is not supported for Petit Planet.") } };
+		}
 		// eslint-disable-next-line object-curly-spacing
 		const accountData = HoyoLab.getActiveAccounts({ whitelist: game, uid });
 		if (accountData.length === 0) {
@@ -593,7 +601,7 @@ module.exports = class HoyoLab {
 		return HoyoLab.list.map(platform => platform.name);
 	}
 
-	static getAccountById (uid) {
+	static getAccountById (uid, game) {
 		if (typeof uid !== "string") {
 			throw new app.Error({
 				message: t("Invalid UID provided for getAccountById expected string."),
@@ -604,7 +612,7 @@ module.exports = class HoyoLab {
 			});
 		}
 
-		const accounts = HoyoLab.list.flatMap(platform => platform.accounts);
+		const accounts = HoyoLab.list.filter(platform => !game || platform.name === game).flatMap(platform => platform.accounts);
 		return accounts.find(account => account.uid === uid) ?? null;
 	}
 

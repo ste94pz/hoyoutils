@@ -9,7 +9,10 @@ module.exports = {
 	description: t("Check and redeem codes for supported games from HoyoLab."),
 	gamePlatforms: games => games.filter(game => supportedPlatforms.includes(game)),
 	code: async function codeRedeem ({ gameName } = {}) {
-		const accountData = app.HoyoLab.getActiveAccounts(gameName ? { whitelist: gameName } : undefined);
+		if (gameName && !supportedPlatforms.includes(gameName)) {
+			return;
+		}
+		const accountData = app.HoyoLab.getActiveAccounts({ whitelist: gameName ?? supportedPlatforms });
 
 		if (accountData.length === 0) {
 			app.Logger.info(t("No active accounts found"));

@@ -34,6 +34,12 @@ const config = {
 			// "account_cookie_2",
 			// ... more account cookies
 		]
+	},
+	petit: {
+		data: [
+			// "account_cookie_1",
+			// "account_cookie_2"
+		]
 	}
 };
 
@@ -133,8 +139,27 @@ const DEFAULT_CONSTANTS = {
 			home: "https://sg-act-public-api.hoyolab.com/event/luna/zzz/os/home",
 			sign: "https://sg-act-public-api.hoyolab.com/event/luna/zzz/os/sign"
 		}
+	},
+	petit: {
+		ACT_ID: "e202611201450041",
+		successMessage: "Successfully signed in",
+		game: "Petit Planet",
+		gameId: 10,
+		assets: {
+			author: "Petit Planet",
+			game: "Petit Planet",
+			icon: "https://hyl-static-res-prod.hoyolab.com/communityweb/business/nxx_hoyoverse.png"
+		},
+		url: {
+			info: "https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/info",
+			home: "https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/home",
+			sign: "https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/sign"
+		}
 	}
 };
+
+const CHECK_IN_GAMES = Object.keys(DEFAULT_CONSTANTS);
+const REDEMPTION_GAMES = new Set(["genshin", "starrail", "zenless"]);
 
 // Web redemption pages, used to offer a manual fallback when redemption fails
 const REDEMPTION_LINKS = {
@@ -183,8 +208,8 @@ function generateDesktopDS () {
 }
 
 function isAuthenticationError (data) {
-	return [-100, -10001, -1071].includes(data.retcode)
-		|| /(?:please\s+)?log\s*in|login/i.test(String(data.message ?? ""));
+	return [-100, -10001, -1071].includes(data?.retcode)
+		|| /(?:please\s+)?log\s*in|login/i.test(String(data?.message ?? ""));
 }
 
 const CHARACTER_GAME_BIZ = { genshin: "hk4e_global", starrail: "hkrpg_global", zenless: "nap_global" };
@@ -266,7 +291,7 @@ function updateAuthenticationAlert (game, cookie, operation, failed) {
 					color: 0xED4245,
 					title: `${game.fullName} Authentication Failed`,
 					author: account ? { name: `${account.uid} - ${account.nickname}`, icon_url: game.config.assets.icon } : undefined,
-					description: `${operation[0].toUpperCase()}${operation.slice(1)} requires a valid cookie. Replace this account's cookie in the script configuration. Check-in and code redemption use different tokens, so one can work while the other fails.`,
+					description: `${operation[0].toUpperCase()}${operation.slice(1)} requires a valid cookie. Replace this account's cookie in the script configuration.${game.name === "petit" ? "" : " Check-in and code redemption use different tokens, so one can work while the other fails."}`,
 					fields,
 					timestamp: new Date()
 				}]
@@ -313,7 +338,9 @@ class Game {
 					continue;
 				}
 
-				this.redemptionAccounts.push({ ...accountDetails, cookie });
+				if (this.name !== "petit") {
+					this.redemptionAccounts.push({ ...accountDetails, cookie });
+				}
 				const info = await this.getSignInfo(cookie);
 				if (!info.success) {
 					continue;
@@ -331,6 +358,12 @@ class Game {
 				}
 
 				const awards = awardsData.data;
+				const award = awards?.[info.data.total];
+				if (this.name === "petit" && (!award || typeof award.name !== "string" || !award.name
+					|| !Number.isInteger(award.cnt) || award.cnt <= 0 || !/^https:\/\//u.test(award.icon))) {
+					console.warn(`${this.fullName}:CheckIn`, t("No awards data available."));
+					continue;
+				}
 				const data = {
 					total: info.data.total,
 					today: info.data.today,
@@ -350,7 +383,8 @@ class Game {
 				}
 
 				const confirmation = await this.getSignInfo(cookie);
-				if (!confirmation.success || confirmation.data.isSigned !== true || confirmation.data.today !== data.today) {
+				if (!confirmation.success || confirmation.data.isSigned !== true || confirmation.data.today !== data.today
+					|| (this.name === "petit" && confirmation.data.total !== totalSigned + 1)) {
 					console.warn(`${this.fullName}:CheckIn`, "Check-in could not be confirmed for today");
 					continue;
 				}
@@ -377,7 +411,7 @@ class Game {
 				});
 			}
 			catch (e) {
-				console.error(`${this.fullName}:CheckIn`, e);
+				console.error(`${this.fullName}:CheckIn`, this.name === "petit" ? t("Check-in failed") : e);
 			}
 		}
 
@@ -385,6 +419,9 @@ class Game {
 	}
 
 	async getAccountDetails (cookieData, ltuid, character) {
+		if (this.name === "petit") {
+			return this.getPetitAccountDetails(cookieData, ltuid);
+		}
 		try {
 			const headers = this.getRequestHeaders(cookieData, this.name === "zenless");
 			headers["x-rpc-app_version"] = this.name === "zenless" ? HTTP_APP_VERSION : "1.5.0";
@@ -437,6 +474,50 @@ class Game {
 			console.error(`${this.fullName}:login`, t `Error: ${e.message}`);
 			throw e; // Re-throw to be handled by the caller
 		}
+	}
+
+	async getPetitAccountDetails (cookie, ltuid) {
+		let card;
+		try {
+			const url = `https://bbs-api-os.hoyolab.com/game_record/card/wapi/getGameRecordCard?${encodeQuery({ uid: ltuid })}`;
+			const response = await UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: this.getRequestHeaders(cookie) });
+			const data = JSON.parse(response.getContentText());
+			if (response.getResponseCode() === 200 && data?.retcode === 0 && Array.isArray(data.data?.list)) {
+				card = data.data.list.find(entry => entry?.game_id === this.config.gameId);
+			}
+		}
+		catch {
+			console.warn(`${this.fullName}:login`, t("Could not load the Petit Planet game record card."));
+		}
+		const details = {
+			uid: card?.game_role_id ? String(card.game_role_id) : `HoYoLAB ${ltuid}`,
+			nickname: card?.nickname || t("Unknown"),
+			rank: card?.level ?? t("Unknown"),
+			region: this.fixRegion(card?.region)
+		};
+		saveAccountDetails(this, cookie, details);
+		return details;
+	}
+
+	checkPetitResponse (response, body, operation) {
+		if (this.name !== "petit") {
+			return false;
+		}
+		const status = response.getResponseCode();
+		let message;
+		if (status === 200 && body?.retcode === -10002) {
+			message = t("Create a Petit Planet character in-game first.");
+		}
+		else if (status === 200 && (body?.data?.is_risk || (body?.data?.risk_code && Number(body.data.risk_code) !== 0))) {
+			message = t("Captcha required, please sign in manually");
+		}
+		else if (status !== 200 || body?.retcode !== 0) {
+			message = `HTTP ${status}, retcode ${Number.isInteger(body?.retcode) ? body.retcode : "N/A"}`;
+		}
+		if (message) {
+			console.warn(`${this.fullName}:${operation}`, message);
+		}
+		return Boolean(message);
 	}
 
 	async getSelectedCharacter (cookieData, selection) {
@@ -493,8 +574,12 @@ class Game {
 			const url = this.config.url.sign + (bodyLanguage ? "" : `?${encodeQuery({ lang: getApiLanguage() })}`);
 			const response = UrlFetchApp.fetch(url, options);
 			const data = JSON.parse(response.getContentText());
-			if (isAuthenticationError(data)) {
+			if (response.getResponseCode() === 401 || isAuthenticationError(data)) {
 				updateAuthenticationAlert(this, cookieData, "check-in", true);
+			}
+
+			if (this.checkPetitResponse(response, data, "sign")) {
+				return { success: false };
 			}
 
 			if (response.getResponseCode() !== 200 || data.retcode !== 0) {
@@ -505,7 +590,7 @@ class Game {
 			return { success: true };
 		}
 		catch (e) {
-			console.error(`${this.fullName}:sign`, t `Error: ${e.message}`);
+			console.error(`${this.fullName}:sign`, this.name === "petit" ? t("Check-in failed") : t `Error: ${e.message}`);
 			return { success: false };
 		}
 	}
@@ -520,6 +605,8 @@ class Game {
 				return "zzz";
 			case "honkai":
 				return "bh3";
+			case "petit":
+				return "hyg";
 			default:
 				return "";
 		}
@@ -533,8 +620,12 @@ class Game {
 				headers: this.getCheckInHeaders(cookieData)
 			});
 			const data = JSON.parse(response.getContentText());
-			if (isAuthenticationError(data)) {
+			if (response.getResponseCode() === 401 || isAuthenticationError(data)) {
 				updateAuthenticationAlert(this, cookieData, "check-in", true);
+			}
+
+			if (this.checkPetitResponse(response, data, "getSignInfo")) {
+				return { success: false };
 			}
 
 			if (response.getResponseCode() !== 200 || data.retcode !== 0) {
@@ -562,7 +653,7 @@ class Game {
 			};
 		}
 		catch (e) {
-			console.error(`${this.fullName}:getSignInfo`, t `Error: ${e.message}`);
+			console.error(`${this.fullName}:getSignInfo`, this.name === "petit" ? t("Check-in failed") : t `Error: ${e.message}`);
 			return { success: false };
 		}
 	}
@@ -575,8 +666,12 @@ class Game {
 				headers: this.getCheckInHeaders(cookieData)
 			});
 			const data = JSON.parse(response.getContentText());
-			if (isAuthenticationError(data)) {
+			if (response.getResponseCode() === 401 || isAuthenticationError(data)) {
 				updateAuthenticationAlert(this, cookieData, "check-in", true);
+			}
+
+			if (this.checkPetitResponse(response, data, "getAwardsData")) {
+				return { success: false };
 			}
 
 			if (response.getResponseCode() !== 200 || data.retcode !== 0) {
@@ -588,7 +683,7 @@ class Game {
 				return { success: false };
 			}
 
-			if (data.data.awards.length === 0) {
+			if (!Array.isArray(data.data?.awards) || data.data.awards.length === 0) {
 				console.warn(
 					`${this.fullName}:getAwardsData`,
 					t("No awards data available.")
@@ -600,7 +695,7 @@ class Game {
 		catch (e) {
 			console.error(
 				`${this.fullName}:getAwardsData`,
-				t `Error: ${e.message}`
+				this.name === "petit" ? t("Check-in failed") : t `Error: ${e.message}`
 			);
 			return { success: false };
 		}
@@ -643,7 +738,7 @@ class Game {
 	}
 
 	getCheckInHeaders (cookie) {
-		return { ...this.getRequestHeaders(cookie, this.name !== "genshin"), "x-rpc-signgame": this.getSignGameHeader() };
+		return { ...this.getRequestHeaders(cookie, this.name !== "genshin" && this.name !== "petit"), "x-rpc-signgame": this.getSignGameHeader() };
 	}
 
 	getAccountLabel (account) {
@@ -754,7 +849,7 @@ class Game {
 			const data = JSON.parse(response.getContentText());
 
 			const authenticationFailed = isAuthenticationError(data);
-			if (authenticationFailed || [0, -2006, -2017].includes(data.retcode)) {
+			if (authenticationFailed || [0, -2006, -2017].includes(data?.retcode)) {
 				updateAuthenticationAlert(this, account.cookie, "code redemption", authenticationFailed);
 			}
 
@@ -772,7 +867,7 @@ class Game {
 					rewards,
 					success: false,
 					authenticationFailed,
-					retryable: authenticationFailed || RETRYABLE_REDEEM_RETCODES.includes(data.retcode),
+					retryable: authenticationFailed || RETRYABLE_REDEEM_RETCODES.includes(data?.retcode),
 					message: (REDEEM_ERROR_MESSAGES[data.retcode] && t(REDEEM_ERROR_MESSAGES[data.retcode])) || data.message || t `Unknown error (retcode ${data.retcode})`
 				};
 			}
@@ -938,12 +1033,8 @@ function checkInGame (gameName) {
 			const redeemReports = [];
 
 			// Only attempt code redemption if enabled in config
-			if (config.enableCodeRedemption) {
+			if (config.enableCodeRedemption && REDEMPTION_GAMES.has(gameName)) {
 				for (const account of game.redemptionAccounts) {
-					if (gameName === "honkai") {
-						continue;
-					}
-
 					const results = await game.redeemCodes(account);
 					redeemReports.push({
 						account,
@@ -1247,7 +1338,7 @@ function buildCodeRedeemEmbed (game, account, assets, results) {
 
 // Read-only activity; this does not refresh tokens or guarantee a longer session.
 async function keepAliveCookies () {
-	for (const gameName of ["genshin", "honkai", "starrail", "zenless"]) {
+	for (const gameName of CHECK_IN_GAMES) {
 		const accounts = config[gameName]?.data || [];
 		if (accounts.length === 0) {
 			continue;
@@ -1279,7 +1370,7 @@ function removeCookieKeepAlive () {
 }
 
 function checkInAllGames () {
-	const games = ["genshin", "honkai", "starrail", "zenless"];
+	const games = CHECK_IN_GAMES;
 
 	return Promise.all(games.map(checkInGame))
 		.then((results) => {
@@ -1292,16 +1383,15 @@ function checkInAllGames () {
 }
 
 function manuallyRedeemCodes (gameName, forceRedeem = false) {
-	if (![
-		"genshin", "honkai", "starrail", "zenless"
-	].includes(gameName)) {
-		console.error(t `Invalid game name: ${gameName}. Must be one of: genshin, honkai, starrail, zenless`);
+	if (!CHECK_IN_GAMES.includes(gameName)) {
+		console.error(t `Invalid game name: ${gameName}. Must be one of: ${CHECK_IN_GAMES.join(", ")}`);
 		return Promise.reject(new Error(t `Invalid game name: ${gameName}`));
 	}
 
-	if (gameName === "honkai") {
-		console.warn(t("Code redemption is not supported for Honkai Impact 3rd"));
-		return Promise.resolve({ success: false, message: t("Code redemption is not supported for Honkai Impact 3rd") });
+	if (!REDEMPTION_GAMES.has(gameName)) {
+		const message = t `Code redemption is not supported for ${DEFAULT_CONSTANTS[gameName].game}`;
+		console.warn(message);
+		return Promise.resolve({ success: false, message });
 	}
 
 	// Check if code redemption is enabled (can be bypassed with forceRedeem)

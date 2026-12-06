@@ -86,6 +86,6 @@ module.exports = {
 	},
 	runTask (manager) {
 		// eslint-disable-next-line object-curly-spacing
-		return manager.executeTasks({ blacklist: ["honkai", "tot"] });
+		return manager.executeTasks({ whitelist: ["genshin", "starrail", "nap"] });
 	}
 };

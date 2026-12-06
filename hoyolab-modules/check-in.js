@@ -22,6 +22,7 @@ function createCheckInResultBuilder (game) {
 	return (account, { failed, result, total, award }, region = app.HoyoLab.getRegion(account.region)) => ({
 		...(failed && { failed }),
 		uid: account.uid,
+		...(account.hoyolabUid && { hoyolabUid: account.hoyolabUid, characterUid: account.characterUid }),
 		platform: game.name,
 		rank: account.level,
 		username: account.nickname,
@@ -44,43 +45,71 @@ async function runCheckIn (game, descriptor, noAccountsMessage, signContext = ga
 	const buildResult = createCheckInResultBuilder(game);
 	const context = `${game.fullName}:CheckIn`;
 	for (const account of accounts) {
-		const info = readSignInfoResponse(await requestCheckIn(game, descriptor, "info", account.cookie), game.fullName);
-		if (!info.success) {
-			results.push(buildResult(account, { failed: true, result: info.reason }));
-			continue;
+		let outcome;
+		try {
+			outcome = await checkAccount(game, descriptor, account, context, signContext);
 		}
-
-		const awards = readAwardsResponse(await requestCheckIn(game, descriptor, "home", account.cookie), game.fullName);
-		if (!awards.success) {
-			results.push(buildResult(account, { failed: true, result: awards.reason }));
-			continue;
+		catch (e) {
+			if (!descriptor.reportAccountErrors) {
+				throw e;
+			}
+			app.Logger.warn(context, t("Check-in failed"));
+			outcome = { failed: true, result: t("Check-in failed") };
 		}
-
-		const state = info.data;
-		const award = getCheckInAward(awards.data, state);
-		if (state.issign) {
-			app.Logger.info(context, t `${account.nickname} already signed in today`);
-			results.push(buildResult(account, { total: state.total, result: t(game.config.signedMessage), award }));
-			continue;
+		if (outcome) {
+			results.push(buildResult(account, outcome));
 		}
+	}
+	return results;
+}
 
-		const sign = readSignResponse(await requestCheckIn(game, descriptor, "sign", account.cookie), signContext);
-		if (!sign.success) {
-			results.push(buildResult(account, { failed: true, result: sign.reason }));
-			continue;
-		}
-
-		const confirmation = readSignInfoResponse(await requestCheckIn(game, descriptor, "info", account.cookie), game.fullName);
-		if (!confirmation.success || confirmation.data.issign !== true || confirmation.data.today !== state.today) {
-			app.Logger.warn(context, "Check-in could not be confirmed for today");
-			continue;
-		}
-
-		app.Logger.info(context, t `(${account.uid}) ${account.nickname} Today's Reward: ${award.name} x${award.count}`);
-		results.push(buildResult(account, { total: confirmation.data.total, result: t(game.config.successMessage), award }));
+async function checkAccount (game, descriptor, account, context, signContext) {
+	const read = async (endpoint, reader, requestContext = game.fullName) => {
+		const response = await requestCheckIn(game, descriptor, endpoint, account.cookie);
+		const issue = descriptor.responseIssue?.(response);
+		return issue ? { success: false, reason: issue } : reader(response, requestContext);
+	};
+	const info = await read("info", readSignInfoResponse);
+	if (!info.success) {
+		return { failed: true, result: info.reason };
 	}
 
-	return results;
+	const awards = await read("home", readAwardsResponse);
+	if (!awards.success) {
+		return { failed: true, result: awards.reason };
+	}
+
+	const state = info.data;
+	const rawAward = awards.data[state.issign ? state.total - 1 : state.total];
+	if (descriptor.reportAccountErrors && (!rawAward || typeof rawAward.name !== "string" || !rawAward.name
+		|| !Number.isInteger(rawAward.cnt) || rawAward.cnt <= 0 || !/^https:\/\//u.test(rawAward.icon))) {
+		return { failed: true, result: t("No awards data available (?)") };
+	}
+	const award = getCheckInAward(awards.data, state);
+	if (state.issign) {
+		app.Logger.info(context, descriptor.reportAccountErrors
+			? t("Already signed in today")
+			: t `${account.nickname} already signed in today`);
+		return { total: state.total, result: t(game.config.signedMessage), award };
+	}
+
+	const sign = await read("sign", readSignResponse, signContext);
+	if (!sign.success) {
+		return { failed: true, result: sign.reason };
+	}
+
+	const confirmation = await read("info", readSignInfoResponse);
+	if (!confirmation.success || confirmation.data.issign !== true || confirmation.data.today !== state.today
+		|| (descriptor.reportAccountErrors && confirmation.data.total !== state.total + 1)) {
+		const message = "Check-in could not be confirmed for today";
+		app.Logger.warn(context, message);
+		return descriptor.reportAccountErrors ? { failed: true, result: confirmation.reason ?? t(message) } : undefined;
+	}
+
+	app.Logger.info(context, descriptor.reportAccountErrors
+		? t `Today's Reward: ${award.name} x${award.count}`
+		: t `(${account.uid}) ${account.nickname} Today's Reward: ${award.name} x${award.count}`);
+	return { total: confirmation.data.total, result: t(game.config.successMessage), award };
 }
 
 module.exports = { runCheckIn, requestCheckIn, getCheckInAward, createCheckInResultBuilder };

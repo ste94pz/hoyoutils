@@ -4,7 +4,7 @@ const { smartNotes } = require("../hoyolab-modules/smart-notes.js");
 const commands = require("./command-lifecycle.js");
 const { isDeepStrictEqual } = require("node:util");
 
-const games = new Set(["genshin", "honkai", "starrail", "termis", "zenless"]);
+const games = new Set(["genshin", "honkai", "starrail", "termis", "zenless", "petit"]);
 const channels = new Set(["discord", "telegram", "webhook", "gotify"]);
 const logLevels = new Set(["error", "warn", "info", "http", "verbose", "debug", "silly"]);
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -164,13 +164,41 @@ async function applyRuntime (config, current = { accounts: [], platforms: [], jo
 	const accounts = next.accounts.filter(entry => !current.accounts.includes(entry));
 	const added = instances(next.platforms.filter(entry => !current.platforms.includes(entry)));
 	const removed = instances(current.platforms.filter(entry => !next.platforms.includes(entry)));
-	const sameRegistry = key => next[key].length === current[key].length
-		&& next[key].every((entry, index) => entry === current[key][index]);
-	if (sameRegistry("accounts") && sameRegistry("platforms")) {
-		next.jobs = next.jobs.map(job => current.jobs.find(previous => isDeepStrictEqual(previous.signature, job.signature)) ?? job);
+	const sameEntries = (before, after) => before.length === after.length
+		&& before.every((entry, index) => entry === after[index]);
+	const nonPetit = entries => entries.filter(({ instance }) => instance.name !== "petit");
+	const retainedSchedulers = new Set();
+	if (sameEntries(current.platforms, next.platforms)
+		&& sameEntries(nonPetit(current.accounts), nonPetit(next.accounts))) {
+		next.jobs = next.jobs.map(job => {
+			const matching = current.jobs.find(previous => isDeepStrictEqual(previous.signature, job.signature));
+			if (matching) {
+				return matching;
+			}
+			if (!["check-in", "missed-check-in"].includes(job.name) || !job.jobs) {
+				return job;
+			}
+			const previous = current.jobs.find(entry => entry.name === job.name && entry.jobs
+				&& isDeepStrictEqual(entry.signature.slice(0, 3), job.signature.slice(0, 3)));
+			if (!previous) {
+				return job;
+			}
+			const previousByKey = new Map(previous.jobs.map(entry => [entry.key, entry]));
+			job.jobs = job.jobs.map(scheduler => {
+				const retained = previousByKey.get(scheduler.key);
+				if (retained) {
+					retainedSchedulers.add(retained);
+				}
+				return retained ?? scheduler;
+			});
+			return job;
+		});
 	}
-	const retiredSchedules = current.jobs.filter(job => !next.jobs.includes(job));
-	const newSchedules = next.jobs.filter(job => !current.jobs.includes(job));
+	const withoutRetained = job => job.jobs?.some(item => retainedSchedulers.has(item))
+		? { ...job, jobs: job.jobs.filter(item => !retainedSchedulers.has(item)) }
+		: job;
+	const retiredSchedules = current.jobs.filter(job => !next.jobs.includes(job)).map(withoutRetained);
+	const newSchedules = next.jobs.filter(job => !current.jobs.includes(job)).map(withoutRetained);
 	const disconnected = [];
 	const previousTelegrams = instances(current.platforms).filter(platform => platform.name === "telegram");
 	const telegramChanges = [];

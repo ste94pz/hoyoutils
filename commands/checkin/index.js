@@ -1,6 +1,23 @@
 const { t } = require("../../localization/index.js");
 const { buildCheckInFields, buildCheckInText } = require("../../hoyolab-modules/check-in-notification.js");
 
+function canSendResult (message, destination) {
+	if (message?.platform !== "petit" || !destination?.id) {
+		return true;
+	}
+	const account = app.HoyoLab.getAccountById(message.uid, message.platform);
+	return account && app.Platform.getForAccount(account).some(({ id }) => id === destination.id);
+}
+
+function buildErrorEmbed (errors) {
+	return {
+		color: 0xFF0000,
+		title: t("❌ Check-In Errors"),
+		description: errors.map(error => `**${error.game}**: ${error.error}`).join("\n"),
+		timestamp: new Date()
+	};
+}
+
 module.exports = {
 	name: "checkin",
 	description: t("Manually run check-in for all games or a specific game."),
@@ -15,7 +32,8 @@ module.exports = {
 				{ name: "Honkai Impact 3rd", value: "honkai" },
 				{ name: "Honkai: Star Rail", value: "starrail" },
 				{ name: "Zenless Zone Zero", value: "nap" },
-				{ name: "Tears of Themis", value: "tot" }
+				{ name: "Tears of Themis", value: "tot" },
+				{ name: "Petit Planet", value: "petit" }
 			],
 			required: false
 		}
@@ -66,7 +84,11 @@ module.exports = {
 
 				for (const result of execution) {
 					if (result.failed) {
-						errors.push({ game: `${result.assets.game} (${result.uid})`, error: result.result });
+						errors.push({
+							game: `${result.assets.game} (${result.characterUid ?? result.hoyolabUid ?? result.uid})`,
+							error: result.result,
+							message: result
+						});
 					}
 					else {
 						results.push(result);
@@ -109,22 +131,25 @@ module.exports = {
 				}
 			}));
 
-			if (errors.length > 0) {
-				embeds.push({
-					color: 0xFF0000,
-					title: t("❌ Check-In Errors"),
-					description: errors.map(e => `**${e.game}**: ${e.error}`).join("\n"),
-					timestamp: new Date()
-				});
+			const resultEmbeds = embeds.filter((_, index) => canSendResult(results[index], platform));
+			const visibleErrors = errors.filter(({ message }) => canSendResult(message, platform));
+			if (visibleErrors.length > 0) {
+				resultEmbeds.push(buildErrorEmbed(visibleErrors));
 			}
-
 			if (interaction) {
-				await interaction.editReply({ embeds: embeds.slice(0, 10) });
+				await interaction.editReply(resultEmbeds.length > 0
+					? { embeds: resultEmbeds.slice(0, 10) }
+					: { content: t("Check-in complete.") });
 			}
 
 			const webhook = app.Platform.get(3);
 			if (webhook) {
-				for (const embed of embeds) {
+				const webhookEmbeds = embeds.filter((_, index) => canSendResult(results[index], webhook));
+				const webhookErrors = errors.filter(({ message }) => canSendResult(message, webhook));
+				if (webhookErrors.length > 0) {
+					webhookEmbeds.push(buildErrorEmbed(webhookErrors));
+				}
+				for (const embed of webhookEmbeds) {
 					await webhook.send(embed, {
 						author: "HoYoUtils",
 						icon: embed.author?.icon_url,
@@ -136,14 +161,15 @@ module.exports = {
 		else if (platform.id === 2) {
 			const telegram = app.Platform.get(2);
 			if (telegram) {
-				for (const message of results) {
+				for (const message of results.filter(result => canSendResult(result, telegram))) {
 					const messageText = buildCheckInText(message, t `🎮 **${message.assets.game}** Manual Check-In`);
 					const escapedMessage = app.Utils.escapeCharacters(messageText);
 					await telegram.send(escapedMessage);
 				}
 
-				if (errors.length > 0) {
-					const errorText = errors.map(e => `❌ ${e.game}: ${e.error}`).join("\n");
+				const visibleErrors = errors.filter(({ message }) => canSendResult(message, telegram));
+				if (visibleErrors.length > 0) {
+					const errorText = visibleErrors.map(e => `❌ ${e.game}: ${e.error}`).join("\n");
 					await telegram.send(app.Utils.escapeCharacters(errorText));
 				}
 			}

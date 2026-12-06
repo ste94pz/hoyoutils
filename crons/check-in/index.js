@@ -59,7 +59,10 @@ module.exports = {
 
 		for (let i = 0; i < notifications.length; i++) {
 			const message = notifications[i];
-			const account = app.HoyoLab.getAccountById(message.uid);
+			const account = app.HoyoLab.getAccountById(message.uid, message.platform);
+			if (message.platform === "petit" && !account) {
+				continue;
+			}
 			const platforms = app.Platform.getForAccount(account);
 
 			const embed = {

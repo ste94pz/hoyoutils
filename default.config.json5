@@ -248,5 +248,16 @@
                 },
             ],
         },
+        {
+            id: 6,
+            active: false, // Enable Petit Planet daily check-in
+            type: 'petit',
+            data: [
+                {
+                    cookie: '',
+                    allowedPlatforms: null,
+                },
+            ],
+        },
     ],
 }

@@ -60,7 +60,12 @@ keys retain their existing HoYoLAB account identity so pending/completed codes
 survive this change. Failed login discovery leaves check-in available and omits
 the account from redemption selectors; restore the linked account/cookie and
 restart to reload it. Check-in descriptors keep per-game query/body differences;
-Genshin, HSR, ZZZ and HI3 verify post-claim status.
+Genshin, HSR, ZZZ, HI3 and Petit Planet verify post-claim status.
+Petit Planet uses DesktopWeb for optional Game Record metadata and for
+`hyg` check-in. GET carries the activity and full locale in the query.
+POST carries the activity in JSON and the full locale in the query. These
+request shapes come from [upstream](https://github.com/torikushiii/hoyolab-auto/commit/88ce9f96564c47dd8be7ea2fdfe197ff2f967cc1)
+and have been exercised with synthetic responses.
 
 The standalone [Google Apps Script](../../services/google-script/README.md) uses
 the same per-game discovery, check-in and browser redemption contracts through

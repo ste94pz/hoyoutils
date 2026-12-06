@@ -10,7 +10,7 @@ module.exports = {
 	description: t("Refresh Realtime Notes."),
 	gamePlatforms: games => games.filter(game => supportedGames.includes(game)),
 	async code ({ gameName } = {}) {
-		if (!gameName && fixedRunInProgress) {
+		if (gameName ? !supportedGames.includes(gameName) : fixedRunInProgress) {
 			return;
 		}
 		if (!gameName) {

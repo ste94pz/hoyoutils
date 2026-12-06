@@ -742,3 +742,126 @@ test("a removed character cannot deliver Notes while a replacement channel is be
 		await replacement;
 	}
 });
+
+test("the configurator saves split Petit Planet accounts and validates their available settings", async t => {
+	const work = workspace(t);
+	const { api } = await browser(t, work.config);
+	const snapshot = await (await api()).json();
+	const template = await (await api(undefined, {}, "/api/config/template")).json();
+	const defaults = JSON5.parse(template.config);
+	assert.deepEqual(Object.keys(defaults.accounts.find(({ type }) => type === "petit").data[0]), ["cookie", "allowedPlatforms"]);
+	const account = { type: "petit",
+		active: true,
+		id: 6,
+		data: [
+			{ cookie: "@secret:cookie.first", allowedPlatforms: [4]},
+			{ cookieKey: "second", allowedPlatforms: []}
+		]};
+	const config = { ...draft, accounts: [account]};
+	const secrets = {
+		"@secret:cookie.first": "ltuid_v2=11; ltmid_v2=synthetic; ltoken_v2=first",
+		"@secret:cookie.second": "ltuid_v2=22; ltmid_v2=synthetic; ltoken_v2=second"
+	};
+	const saved = await api({ ...snapshot, config: JSON.stringify(config), secrets: JSON.stringify(secrets) });
+	assert.equal(saved.status, 200);
+	const current = await saved.json();
+	assert.doesNotMatch(current.config, /ltoken_v2/);
+	assert.deepEqual(JSON5.parse(current.config).accounts[0].data.map(({ cookie }) => cookie),
+		["@secret:cookie.first", "@secret:cookie.second"]);
+	const unsupported = JSON5.parse(current.config);
+	unsupported.accounts[0].data[0].notesAlerts = { stamina: ["full"]};
+	assert.equal((await api({ ...current, config: JSON.stringify(unsupported) })).status, 400);
+});
+
+test("adding and removing Petit Planet leaves other check-in schedulers and Smart Notes registrations in place", async t => {
+	const Config = require("../classes/config.js");
+	const Got = require("../classes/got.js");
+	const HoyoLab = require("../hoyolab-modules/template.js");
+	const Platform = require("../platforms/template.js");
+	const Genshin = require("../hoyolab-modules/genshin/index.js");
+	const Petit = require("../hoyolab-modules/petit/index.js");
+	const { smartNotes } = require("../hoyolab-modules/smart-notes.js");
+	const { applyRuntime } = require("../object/runtime-config.js");
+	const previous = [globalThis.app, HoyoLab.list, Platform.list];
+	const storage = new Map();
+	const cookie = uid => `ltoken_v2=synthetic; ltuid_v2=${uid}; ltmid_v2=synthetic`;
+	globalThis.app = {
+		Config,
+		Got: await Got.initialize(),
+		HoyoLab,
+		Platform,
+		Error: require("../object/error.js"),
+		RegionalTaskManager: require("../object/regional-task-manager.js"),
+		Utils: new (require("../singleton/utils.js"))(),
+		Logger: {
+			info () {},
+			warn () {},
+			error () {}
+		},
+		Cache: {
+			get: async key => structuredClone(storage.get(key)),
+			set: async ({ key, value }) => storage.set(key, structuredClone(value))
+		}
+	};
+	let current;
+	t.after(() => {
+		for (const job of current?.jobs ?? []) {
+			job.job?.stop();
+			for (const timer of job.jobs ?? []) {
+				timer.stop();
+			}
+		}
+		smartNotes.configure([]);
+		[globalThis.app, HoyoLab.list, Platform.list] = previous;
+	});
+	t.mock.method(Genshin.prototype, "login", async function () {
+		this.accounts.push({ uid: "100", region: "os_euro", ...this.data[0] });
+	});
+	t.mock.method(Petit.prototype, "login", async function () {
+		this.accounts.push({ uid: "hoyolab:22", platform: "petit", cookie: this.data[0].cookie });
+	});
+	const notes = t.mock.method(Genshin.prototype, "notes", async () => ({ success: false }));
+	const petitNotes = t.mock.method(Petit.prototype, "notes", async () => assert.fail("Petit Planet has no Notes"));
+	const config = {
+		accounts: [{ type: "genshin", id: 1, active: true, data: [{ cookie: cookie("11"), notesAlerts: { stamina: ["full"]} }]}],
+		platforms: [{ type: "gotify", id: 4, active: true, url: "http://127.0.0.1", token: "synthetic" }],
+		crons: {
+			whitelist: ["check-in", "missed-check-in", "notes-refresh", "stamina"],
+			checkIn: { mode: "interval", min: "1h", max: "2h" },
+			missedCheckIn: { mode: "daily-window", start: "23:00", end: "23:30" },
+			notesRefresh: { mode: "interval", min: "1h", max: "2h" }
+		}
+	};
+	current = await applyRuntime(config);
+	const initial = current;
+	const game = current.accounts[0].instance;
+	const registration = smartNotes.registration(game, game.accounts[0]);
+	assert.ok(registration);
+	await registration.ready;
+	const notesTimer = registration.timer;
+	const [checkIn, missedCheckIn] = ["check-in", "missed-check-in"].map(name => initial.jobs.find(job => job.name === name).jobs[0]);
+	const cronNotes = initial.jobs.find(job => job.name === "notes-refresh");
+	const added = { ...config, accounts: [...config.accounts, { type: "petit", id: 6, active: true, data: [{ cookie: cookie("22") }]}]};
+	current = await applyRuntime(added, current);
+	const petit = current.accounts[1].instance;
+	assert.equal(smartNotes.registration(petit, petit.accounts[0]), null);
+	assert.equal(cronNotes, current.jobs.find(job => job.name === "notes-refresh"));
+	const newJobs = current.jobs.filter(job => ["check-in", "missed-check-in"].includes(job.name));
+	assert.deepEqual(newJobs.map(job => job.jobs.map(timer => timer.key)), [
+		[checkIn.key, "scheduler:checkIn:petit"], [missedCheckIn.key, "scheduler:missedCheckIn:petit"]
+	]);
+	assert.equal(newJobs[0].jobs[0], checkIn);
+	assert.equal(newJobs[1].jobs[0], missedCheckIn);
+	await cronNotes.code();
+	await cronNotes.code({ gameName: "petit" });
+	assert.equal(notes.mock.callCount(), 1);
+	assert.equal(petitNotes.mock.callCount(), 0);
+
+	current = await applyRuntime(config, current);
+	assert.equal(current.accounts.length, 1);
+	assert.ok(newJobs.every(job => job.jobs[1].stopped));
+	assert.equal(current.jobs.find(job => job.name === "check-in").jobs[0], checkIn);
+	assert.equal(current.jobs.find(job => job.name === "missed-check-in").jobs[0], missedCheckIn);
+	assert.equal(smartNotes.registration(game, game.accounts[0]), registration);
+	assert.equal(registration.timer, notesTimer);
+});

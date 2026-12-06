@@ -82,11 +82,7 @@ module.exports = {
 	],
 	run: (async function expedition (context, game) {
 		const { interaction } = context;
-		const supportedGames = app.HoyoLab.supportedGames({ blacklist: [
-			"honkai",
-			"tot",
-			"nap"
-		]});
+		const supportedGames = app.HoyoLab.supportedGames({ whitelist: ["genshin", "starrail"]});
 
 		if (supportedGames.length === 0) {
 			const message = t("There are no accounts available for checking expeditions or the game is not supported.");

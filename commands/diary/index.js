@@ -143,14 +143,15 @@ module.exports = {
 			description: t("Select the account you want to check diary for."),
 			type: "string",
 			required: true,
-			accounts: true
+			accounts: true,
+			accountWhitelist: ["genshin", "starrail"]
 		}
 	],
 	run: (async function notes (context, game, uid) {
 		const { interaction } = context;
 
 		const account = app.HoyoLab.getAccountById(uid);
-		if (account.platform !== game) {
+		if (!["genshin", "starrail"].includes(game) || account?.platform !== game) {
 			return interaction.reply({ content: t("This account does not belong to the selected game."), ephemeral: true });
 		}
 

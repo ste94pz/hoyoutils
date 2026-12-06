@@ -14,7 +14,7 @@ test("weekly reminders skip unsupported games and continue through supported acc
 		global.app = previousApp;
 		delete require.cache[cronPath];
 	});
-	const accounts = ["tot", "honkai", "genshin", "starrail", "nap"].map(platform => ({
+	const accounts = ["tot", "honkai", "genshin", "starrail", "nap", "petit"].map(platform => ({
 		platform, uid: platform, timezone: 0
 	}));
 	const notesCalls = [];
@@ -44,10 +44,10 @@ test("weekly reminders skip unsupported games and continue through supported acc
 		},
 		Logger: { debug () {}, error: assert.fail },
 		HoyoLab: {
-			getActiveAccounts: ({ blacklist = []} = {}) => accounts.filter(account => !blacklist.includes(account.platform)),
+			getActiveAccounts: ({ whitelist } = {}) => accounts.filter(account => !whitelist || whitelist.includes(account.platform)),
 			get: platform => ({
 				notes: async () => {
-					assert.ok(!["tot", "honkai"].includes(platform), "unsupported Notes must not be called");
+					assert.ok(!["tot", "honkai", "petit"].includes(platform), "unsupported Notes must not be called");
 					notesCalls.push(platform);
 					return { success: false };
 				},

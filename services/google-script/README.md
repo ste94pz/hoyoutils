@@ -81,9 +81,21 @@ The screenshots below are retained from the original HoyoLab Auto guide.
            // "account_cookie_2",
            // ... more account cookies
          ]
+       },
+       petit: {
+         data: [
+           // "account_cookie_1",
+           // { cookie: "account_cookie_2" }
+         ]
        }
      };
      ```
+
+   - **Petit Planet:** Create a character in-game before configuring its
+     HoYoLAB cookie. The script runs daily check-in and optional read-only
+     keep-alive. A missing character or CAPTCHA is logged and skipped.
+     Check-in is reported only after the script confirms it with HoYoLAB.
+     Endpoint configuration follows the [upstream integration](https://github.com/torikushiii/hoyolab-auto/commit/88ce9f96564c47dd8be7ea2fdfe197ff2f967cc1).
 
    - **Select a character (optional):** For Genshin Impact, Honkai: Star Rail,
      and Zenless Zone Zero, an entry can specify the in-game UID and exact server
@@ -121,7 +133,7 @@ The screenshots below are retained from the original HoyoLab Auto guide.
    - **Automatic code redemption (optional):** Set `enableCodeRedemption` to
      `true` to redeem new codes on each scheduled run, including when the
      account has already checked in that day. Not supported for Honkai Impact
-     3rd.
+     3rd or Petit Planet.
 
      ```javascript
      const config = {

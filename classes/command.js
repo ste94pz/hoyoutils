@@ -84,7 +84,9 @@ module.exports = class Command extends require("./template.js") {
 			switch (param.type) {
 				case "string":
 					if (param.accounts) {
-						const accounts = app.HoyoLab.getActiveAccounts({ blacklist: param.accountBlacklist ?? ["honkai", "tot"]})
+						const accounts = app.HoyoLab.getActiveAccounts(param.accountWhitelist
+							? { whitelist: param.accountWhitelist }
+							: { blacklist: param.accountBlacklist ?? ["honkai", "tot", "petit"]})
 							.filter(account => !param.redemption || account.redemptionRoleAvailable !== false);
 
 						if (accounts.length === 0) {

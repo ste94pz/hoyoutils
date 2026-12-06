@@ -165,6 +165,6 @@ module.exports = {
 	taskManager: RegionalTaskManager,
 	code: (async function weekliesReminder () {
 		// eslint-disable-next-line object-curly-spacing
-		await RegionalTaskManager.executeTasks({ blacklist: ["honkai", "tot"] });
+		await RegionalTaskManager.executeTasks({ whitelist: ["genshin", "starrail", "nap"] });
 	})
 };

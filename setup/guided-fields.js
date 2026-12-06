@@ -5,6 +5,7 @@
 	const { t } = HoyoLabI18n;
 	const names = {
 		honkai: "Honkai Impact 3rd",
+		petit: "Petit Planet",
 		termis: "Tears of Themis",
 		genshin: "Genshin Impact",
 		starrail: "Honkai: Star Rail",

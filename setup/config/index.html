@@ -380,6 +380,29 @@
         </div>
     </div>
 
+    <!-- Petit Planet -->
+    <button id="copy-settings-petit" data-i18n="Add Petit Planet accounts">Add Petit Planet accounts</button>
+    <div id="petitaccounts">
+        <div class="platform-section">
+            <div class="account">
+                <h3 data-i18n="Petit Planet accounts {0}" data-i18n-values="[1]">Petit Planet accounts 1</h3>
+                <label for="petitActive" data-i18n="Petit Planet Active:">Petit Planet Active:</label>
+                <select id="petitActive">
+                    <option value="select" data-i18n="Select option">Select option</option>
+                    <option value="true" data-i18n="true">true</option>
+                    <option value="false" data-i18n="false">false</option>
+                </select>
+                <div class="small-text" data-i18n="Set to true if you want to enable Petit Planet (false by default)">Set to true if you want to enable Petit Planet (false by default)</div>
+
+                <label for="petitCookie" data-i18n="Cookie:">Cookie:</label>
+                <input type="text" id="petitCookie" placeholder="">
+                <label><span data-i18n="Cookie placeholder in secrets.json5:">Cookie placeholder in secrets.json5:</span>
+                    <input type="text" data-cookie-key>
+                </label>
+            </div>
+        </div>
+    </div>
+
     <!-- Tears of Themis -->
     <button id="copy-settings-tears" data-i18n="Add Tears of Themis accounts">Add Tears of Themis accounts</button>
     <div id="tearsaccounts">
@@ -673,7 +696,6 @@
 
         let genshinAccountCount = 1;
         let starrailAccountCount = 1;
-        let honkaiAccountCount = 1;
         let tearsAccountCount = 1;
         let zenlessAccountCount = 1;
         let gotifyPriorities = null;
@@ -980,7 +1002,15 @@
                 activeSelectId: 'honkaiActive',
                 containerSelector: '#honkaiaccounts',
                 addButtonId: 'copy-settings-honkai',
-                filler: fillHonkaiAccount
+                filler: fillCookieOnlyAccount
+            });
+
+            configureAccountSection({
+                entry: accountByType.petit,
+                activeSelectId: 'petitActive',
+                containerSelector: '#petitaccounts',
+                addButtonId: 'copy-settings-petit',
+                filler: fillCookieOnlyAccount
             });
 
             configureAccountSection({
@@ -1112,7 +1142,7 @@
             return value ? { cookie: value } : {};
         }
 
-        function fillHonkaiAccount(accountElement, data) {
+        function fillCookieOnlyAccount(accountElement, data) {
             const entry = data || {};
             fillAccountCookie(accountElement, entry);
         }
@@ -1210,7 +1240,12 @@
             honkaiAccounts.forEach((account, index) => {
                 setLocalizedText(account.querySelector('h3'), 'Honkai Impact 3rd accounts {0}', index + 1);
             });
-            honkaiAccountCount = honkaiAccounts.length;
+
+            // Recalculate Petit Planet accounts
+            const petitAccounts = document.querySelectorAll('#petitaccounts .account');
+            petitAccounts.forEach((account, index) => {
+                setLocalizedText(account.querySelector('h3'), 'Petit Planet accounts {0}', index + 1);
+            });
 
             // Recalculate Honkai: Star Rail accounts
             const starrailAccounts = document.querySelectorAll('#starrailaccounts .account');
@@ -1424,6 +1459,12 @@
                         active: document.getElementById('zenlessActive')?.value === 'true',
                         type: 'zenless',
                         data: [] // Zenless Zone Zero account data will be added here
+                    },
+                    {
+                        id: 6,
+                        active: document.getElementById('petitActive')?.value === 'true',
+                        type: 'petit',
+                        data: []
                     }
                 ]
             };
@@ -1470,6 +1511,15 @@
                 config.accounts[0].data.push(preserveAccountRow(accountElement, accountData));
             });
 
+            // Petit Planet accounts
+            const petitAccounts = document.querySelectorAll('#petitaccounts .account');
+            petitAccounts.forEach(accountElement => {
+                const accountData = {
+                    ...readAccountCookie(accountElement),
+                };
+                config.accounts[5].data.push(preserveAccountRow(accountElement, accountData));
+            });
+
             // Tears of Themis accounts
             const tearsAccounts = document.querySelectorAll('#tearsaccounts .account');
             tearsAccounts.forEach(accountElement => {
@@ -1483,7 +1533,9 @@
             });
 
             delete config.userAgent;
-            config.accounts = preserveOrder(importedConfig.accounts, config.accounts.map(group => {
+            const accountGroups = config.accounts.filter(group => group.type !== 'petit'
+                || importedAccounts.petit || group.active || group.data.some(row => row.cookie));
+            config.accounts = preserveOrder(importedConfig.accounts, accountGroups.map(group => {
                 const original = importedAccounts[group.type];
                 return { ...original, ...group, id: original?.id ?? group.id };
             }), importedAccounts);
@@ -1621,36 +1673,33 @@
             document.body.classList.toggle('dark-mode');
         }
 
-        document.getElementById('copy-settings-honkai').onclick = function () {
-            const originalAccount = document.querySelector('#honkaiaccounts .account');
-            if (!originalAccount) return;
+        function addCookieOnlyAccount(game) {
+            const container = document.getElementById(game + 'accounts');
+            const original = container.querySelector('.account');
+            if (!original) return;
 
-            const newAccountContainer = document.createElement('div');
-            newAccountContainer.classList.add('platform-section');
-            const newAccount = document.createElement('div');
-            newAccount.classList.add('account');
+            const row = document.createElement('div');
+            row.classList.add('platform-section');
+            const account = document.createElement('div');
+            account.classList.add('account');
+            account.innerHTML = original.innerHTML;
+            account.querySelectorAll('#' + game + 'Active, label[for="' + game + 'Active"], .small-text').forEach(element => element.remove());
+            account.querySelectorAll('input').forEach(input => { input.value = ''; });
 
-            newAccount.innerHTML = originalAccount.innerHTML;
-
-            honkaiAccountCount += 1;
-            setLocalizedText(newAccount.querySelector('h3'), 'Honkai Impact 3rd accounts {0}', honkaiAccountCount);
-
-            const activeElements = newAccount.querySelectorAll('#honkaiActive, label[for="honkaiActive"], .small-text');
-            activeElements.forEach(element => element.remove());
-
-            // Add delete button to the new account
             const deleteButton = document.createElement('button');
             setLocalizedText(deleteButton, 'Delete');
             deleteButton.classList.add('delete-account');
-            deleteButton.onclick = function () {
-                deleteAccount(deleteButton);
-            };
-            newAccount.appendChild(deleteButton);
+            deleteButton.onclick = () => deleteAccount(deleteButton);
+            account.appendChild(deleteButton);
+            row.appendChild(account);
+            container.appendChild(row);
+            localizeForm(row);
+            recalculateAccountNumbers();
+        }
 
-            newAccountContainer.appendChild(newAccount);
-            document.getElementById('honkaiaccounts').appendChild(newAccountContainer);
-            localizeForm(newAccountContainer);
-        };
+        for (const game of ['honkai', 'petit']) {
+            document.getElementById('copy-settings-' + game).onclick = () => addCookieOnlyAccount(game);
+        }
 
         function deleteAccount(button) {
             const accountDiv = button.closest('.platform-section');

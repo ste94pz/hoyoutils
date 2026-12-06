@@ -5,6 +5,7 @@
 | Game | Check-in | Notes and reminders | Monthly diary | Code redemption | Events |
 | --- | --- | --- | --- | --- | --- |
 | Honkai Impact 3rd | Yes | — | — | Manual outside the bot | — |
+| Petit Planet | Yes | — | — | — | — |
 | Tears of Themis | Yes | — | — | Automatic opt-in and commands | — |
 | Genshin Impact | Yes | Yes | Yes | Automatic and commands | Hilichurl Workshop |
 | Honkai: Star Rail | Yes | Yes | Yes | Automatic and commands | Traveling Mimo |
@@ -21,6 +22,14 @@ daylight-saving changes.
 
 - **Honkai Impact 3rd**:
   - **Daily check-in**: Runs every midnight local time.
+
+- **Petit Planet**:
+  - **Daily check-in**: Enable the `petit` account group and add a cookie or
+    saved cookie reference for each HoYoLAB account. Create a character in-game
+    first. The scheduled job, missed check-in job and `/checkin petit` use the
+    same check-in flow. Complete any CAPTCHA in HoYoLAB.
+  - The endpoint setup is based on [upstream Petit Planet support](https://github.com/torikushiii/hoyolab-auto/commit/88ce9f96564c47dd8be7ea2fdfe197ff2f967cc1)
+    and has been tested with simulated responses.
 
 - **Tears of Themis**:
   - **Daily check-in**: Runs every midnight local time.

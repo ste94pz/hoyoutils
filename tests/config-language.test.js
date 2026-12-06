@@ -405,3 +405,23 @@ test("guided import preserves advanced settings and keeps them attached to the o
 	assert.equal(roundTripped.platforms[0].webhook.extra, true);
 	assert.equal(roundTripped.crons.checkIn.extra, "keep");
 });
+
+test("simple setup round-trips multiple Petit Planet accounts and their saved cookies", async () => {
+	const setup = createSetup();
+	const accounts = [{ id: 20,
+		type: "petit",
+		active: true,
+		data: [
+			{ cookieKey: "shared", allowedPlatforms: [4]},
+			{ cookie: "@secret:cookie.petit", allowedPlatforms: []}
+		]}];
+	const exported = await roundTrip(setup, JSON5.stringify({ accounts }));
+	const petit = exported.accounts.find(({ type }) => type === "petit");
+	assert.deepEqual(petit, { ...accounts[0],
+		data: [
+			{ cookie: "@secret:cookie.shared", allowedPlatforms: [4]},
+			{ cookie: "@secret:cookie.petit", allowedPlatforms: []}
+		]});
+	const reexported = await roundTrip(setup, JSON5.stringify(exported));
+	assert.deepEqual(reexported.accounts, exported.accounts);
+});

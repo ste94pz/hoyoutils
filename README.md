@@ -44,6 +44,7 @@ features and compatibility details.
 | Game | Check-in | Notes/reminders | Diary | Redemption | Events |
 | --- | --- | --- | --- | --- | --- |
 | Honkai Impact 3rd | Yes | — | — | Outside the bot | — |
+| Petit Planet | Yes | — | — | — | — |
 | Tears of Themis | Yes | — | — | Opt-in/commands | — |
 | Genshin Impact | Yes | Yes | Yes | Yes | Hilichurl |
 | Honkai: Star Rail | Yes | Yes | Yes | Yes | Mimo |
