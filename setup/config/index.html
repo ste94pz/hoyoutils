@@ -396,6 +396,21 @@
 
                 <label for="petitCookie" data-i18n="Cookie:">Cookie:</label>
                 <input type="text" id="petitCookie" placeholder="">
+                <label for="petitCharacterRegion" data-i18n="Character server (optional):">Character server (optional):</label>
+                <select id="petitCharacterRegion" data-character-region>
+                    <option value="" data-i18n="Automatic (legacy)">Automatic (legacy)</option>
+                    <option value="prod_official_us">prod_official_us</option>
+                    <option value="prod_official_eu">prod_official_eu</option>
+                    <option value="prod_official_asia">prod_official_asia</option>
+                    <option value="prod_official_cht">prod_official_cht</option>
+                </select>
+                <label for="petitCharacterUid" data-i18n="Character UID (optional):">Character UID (optional):</label>
+                <input type="text" id="petitCharacterUid" data-character-uid inputmode="numeric" placeholder="123456789">
+                <label for="petitredeemCode" data-i18n="redeemCode:">redeemCode:</label>
+                <select id="petitredeemCode">
+                    <option value="false" data-i18n="false">false</option>
+                    <option value="true" data-i18n="true">true</option>
+                </select>
                 <label><span data-i18n="Cookie placeholder in secrets.json5:">Cookie placeholder in secrets.json5:</span>
                     <input type="text" data-cookie-key>
                 </label>
@@ -1010,7 +1025,11 @@
                 activeSelectId: 'petitActive',
                 containerSelector: '#petitaccounts',
                 addButtonId: 'copy-settings-petit',
-                filler: fillCookieOnlyAccount
+                filler: (accountElement, entry) => {
+                    fillCookieOnlyAccount(accountElement, entry);
+                    fillCharacterSelection(accountElement, entry);
+                    setBooleanSelectValue(accountElement.querySelector('select[id*="petitredeemCode"]'), entry?.redeemCode === true);
+                }
             });
 
             configureAccountSection({
@@ -1153,9 +1172,13 @@
             setBooleanSelectValue(accountElement.querySelector('select[id*="tearsredeemCode"]'), entry.redeemCode, 'manual');
         }
 
+        function fillCharacterSelection(accountElement, entry) {
+            setInputValue(accountElement.querySelector('[data-character-uid]'), entry?.character?.uid);
+            setInputValue(accountElement.querySelector('[data-character-region]'), entry?.character?.region);
+        }
+
         function fillCharacterAccount(accountElement, entry) {
-            setInputValue(accountElement.querySelector('[data-character-uid]'), entry.character?.uid);
-            setInputValue(accountElement.querySelector('[data-character-region]'), entry.character?.region);
+            fillCharacterSelection(accountElement, entry);
             fillAccountCookie(accountElement, entry);
             setBooleanSelectValue(accountElement.querySelector('select[id*="redeemCode"]'), entry.redeemCode);
             setBooleanSelectValue(accountElement.querySelector('select[id*="dailiesCheck"]'), entry.dailiesCheck);
@@ -1514,8 +1537,12 @@
             // Petit Planet accounts
             const petitAccounts = document.querySelectorAll('#petitaccounts .account');
             petitAccounts.forEach(accountElement => {
+                const redeemCode = accountElement.querySelector('select[id*="petitredeemCode"]').value === 'true';
+                const previousRedeemCode = importedRows[accountElement.dataset.importIndex]?.redeemCode;
                 const accountData = {
                     ...readAccountCookie(accountElement),
+                    ...readCharacterSelection(accountElement),
+                    ...((redeemCode || previousRedeemCode !== undefined) && { redeemCode }),
                 };
                 config.accounts[5].data.push(preserveAccountRow(accountElement, accountData));
             });

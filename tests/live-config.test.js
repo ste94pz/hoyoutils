@@ -749,12 +749,14 @@ test("the configurator saves split Petit Planet accounts and validates their ava
 	const snapshot = await (await api()).json();
 	const template = await (await api(undefined, {}, "/api/config/template")).json();
 	const defaults = JSON5.parse(template.config);
-	assert.deepEqual(Object.keys(defaults.accounts.find(({ type }) => type === "petit").data[0]), ["cookie", "allowedPlatforms"]);
+	const petitDefaults = defaults.accounts.find(({ type }) => type === "petit").data[0];
+	assert.equal(petitDefaults.redeemCode, false);
+	assert.equal(petitDefaults.character, null);
 	const account = { type: "petit",
 		active: true,
 		id: 6,
 		data: [
-			{ cookie: "@secret:cookie.first", allowedPlatforms: [4]},
+			{ cookie: "@secret:cookie.first", allowedPlatforms: [4], redeemCode: true, character: { uid: "301", region: "prod_official_eu" } },
 			{ cookieKey: "second", allowedPlatforms: []}
 		]};
 	const config = { ...draft, accounts: [account]};
@@ -768,6 +770,7 @@ test("the configurator saves split Petit Planet accounts and validates their ava
 	assert.doesNotMatch(current.config, /ltoken_v2/);
 	assert.deepEqual(JSON5.parse(current.config).accounts[0].data.map(({ cookie }) => cookie),
 		["@secret:cookie.first", "@secret:cookie.second"]);
+	assert.deepEqual(JSON5.parse(current.config).accounts[0].data[0], account.data[0]);
 	const unsupported = JSON5.parse(current.config);
 	unsupported.accounts[0].data[0].notesAlerts = { stamina: ["full"]};
 	assert.equal((await api({ ...current, config: JSON.stringify(unsupported) })).status, 400);

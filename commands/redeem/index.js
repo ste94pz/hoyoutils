@@ -1,10 +1,14 @@
 const { t } = require("../../localization/index.js");
 const { ButtonStyle, ComponentType } = require("discord.js");
 const { appendRedemptionLink } = require("../../hoyolab-modules/redemption-notification.js");
+const games = ["genshin", "starrail", "nap", "tot", "petit"];
 
 const confirmationPrompt = code => t `Code ${code} is already recorded as redeemed for this character. Try redeeming it again?`;
 
 const redeemForCommand = async (game, uid, code, confirm) => {
+	if (["pp", "petitplanet", "hyg"].includes(game)) {
+		game = "petit";
+	}
 	code = code.trim().toUpperCase();
 	let res = await app.HoyoLab.redeemCode(game, uid, code);
 	if (res.alreadyRedeemed) {
@@ -39,7 +43,8 @@ module.exports = {
 				{ name: "Genshin Impact", value: "genshin" },
 				{ name: "Honkai: Star Rail", value: "starrail" },
 				{ name: "Zenless Zone Zero", value: "nap" },
-				{ name: "Tears of Themis", value: "tot" }
+				{ name: "Tears of Themis", value: "tot" },
+				{ name: "Petit Planet", value: "petit" }
 			],
 			required: true
 		},
@@ -50,7 +55,7 @@ module.exports = {
 			required: true,
 			accounts: true,
 			redemption: true,
-			accountWhitelist: ["genshin", "starrail", "nap", "tot"]
+			accountWhitelist: games
 		},
 		{
 			name: "code",
@@ -61,7 +66,7 @@ module.exports = {
 	],
 	run: (async function redeem (context, game, uid, code) {
 		const { interaction } = context;
-		const supportedGames = app.HoyoLab.supportedGames({ whitelist: ["genshin", "starrail", "nap", "tot"]});
+		const supportedGames = app.HoyoLab.supportedGames({ whitelist: games });
 
 		if (supportedGames.length === 0) {
 			if (interaction) {

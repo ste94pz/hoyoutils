@@ -34,6 +34,13 @@ const GAME_CONFIG = [
 		redeemable: true
 	},
 	{
+		key: "petit",
+		modulePath: "./petit",
+		cacheKey: "petit-code",
+		platform: "petit",
+		redeemable: true
+	},
+	{
 		key: "honkai",
 		modulePath: "./honkai",
 		cacheKey: "honkai-code",
@@ -297,7 +304,7 @@ const redeemGameCodes = async (codes, games) => {
 					break;
 				}
 
-				if (result.success || result.alreadyRedeemed || FINAL_REDEMPTION_ERRORS.has(result.retcode)) {
+				if (result.success || result.alreadyRedeemed || result.manualRequired || FINAL_REDEMPTION_ERRORS.has(result.retcode)) {
 					completedCodes.add(normalized);
 					await app.Cache.set({
 						key: accountCacheKey,

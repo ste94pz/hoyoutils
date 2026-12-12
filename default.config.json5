@@ -7,6 +7,8 @@
         delayMs: 1000, // Time between retries in milliseconds
         timeoutMs: 30000, // API timeout in milliseconds
     },
+    // Optional public code feed base URL or ordered list of base URLs. See docs/FEATURES.md.
+    // codeApi: 'https://api.ennead.cc/mihoyo',
     // Test notification settings
     testNotification: {
         enabled: false, // Set to false if you don't want to receive test notifications on startup
@@ -250,11 +252,16 @@
         },
         {
             id: 6,
-            active: false, // Enable Petit Planet daily check-in
+            active: false, // Enable Petit Planet
             type: 'petit',
             data: [
                 {
                     cookie: '',
+                    redeemCode: false,
+                    character: null, // Optional { uid: '123456789', region: 'SERVER_CODE' }; see docs/CHARACTERS.md
+                    discord: {
+                        userId: null,
+                    },
                     allowedPlatforms: null,
                 },
             ],

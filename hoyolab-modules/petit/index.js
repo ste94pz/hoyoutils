@@ -1,6 +1,8 @@
 const { t } = require("../../localization/index.js");
 const descriptor = require("./check-in-descriptor.js");
 const { runCheckIn } = require("../check-in.js");
+const { selectCharacter } = require("../character-selection.js");
+const { redeemCode } = require("./redemption.js");
 
 const settings = {
 	ACT_ID: descriptor.actId,
@@ -33,17 +35,31 @@ module.exports = class PetitPlanet extends require("../template.js") {
 		const accounts = [];
 		for (const account of this.data) {
 			const card = await this.#getGameCard(account);
+			const role = await selectCharacter(account, this.name, card);
+			const uid = String(role?.game_role_id ?? "");
+			const region = role?.region;
+			const hasCharacter = /^[1-9]\d*$/.test(uid) && typeof region === "string" && /^[a-z][a-z0-9_]*$/.test(region);
+			const checkInUid = `hoyolab:${account.ltuid}`;
 			accounts.push({
 				platform: this.name,
-				uid: `hoyolab:${account.ltuid}`,
+				uid: hasCharacter ? uid : checkInUid,
+				checkInUid,
 				hoyolabUid: account.ltuid,
-				characterUid: card?.game_role_id ? String(card.game_role_id) : undefined,
-				nickname: card?.nickname || t("Unknown"),
-				region: card?.region,
-				timezone: card?.region ? app.HoyoLab.getRegion(card.region) : undefined,
-				level: card?.level ?? t("Unknown"),
+				characterUid: uid || undefined,
+				character: account.character,
+				nickname: role?.nickname || t("Unknown"),
+				region,
+				timezone: region ? app.HoyoLab.getRegion(region) : undefined,
+				level: role?.level ?? t("Unknown"),
 				cookie: account.cookie,
-				allowedPlatforms: account.allowedPlatforms ?? null
+				redemptionDeviceUuid: account.redemptionDeviceUuid,
+				redeemCode: hasCharacter && account.redeemCode,
+				redeemCodeConfigured: hasCharacter && account.redeemCodeConfigured,
+				redemptionRoleAvailable: hasCharacter && account.redeemCodeConfigured,
+				allowedPlatforms: account.allowedPlatforms,
+				discord: account.discord,
+				game: { name: "Petit Planet", short: "PP" },
+				assets: { ...this.config.assets, color: this.color, logo: this.logo }
 			});
 		}
 		this.accounts = accounts;
@@ -68,5 +84,9 @@ module.exports = class PetitPlanet extends require("../template.js") {
 
 	async checkIn () {
 		return runCheckIn(this, descriptor, "No active accounts found for Petit Planet");
+	}
+
+	async redeemCode (account, code, options) {
+		return redeemCode(account, code, options);
 	}
 };

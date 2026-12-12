@@ -129,7 +129,7 @@ test("Petit Planet check-in routes by account even when the displayed character 
 	assert.deepEqual(deliveries.map(([name]) => name), ["telegram"]);
 	assert.match(deliveries[0][1], /Petit Planet/);
 
-	for (const command of ["redeem", "stamina", "expedition", "notes", "diary", "hilichurl", "mimo"]) {
+	for (const command of ["stamina", "expedition", "notes", "diary", "hilichurl", "mimo"]) {
 		const entry = require(`../commands/${command}/index.js`);
 		assert.ok(entry.params.every(param => !param.choices?.some(({ value }) => value === "petit")));
 	}

@@ -5,7 +5,7 @@
 | Game | Check-in | Notes and reminders | Monthly diary | Code redemption | Events |
 | --- | --- | --- | --- | --- | --- |
 | Honkai Impact 3rd | Yes | — | — | Manual outside the bot | — |
-| Petit Planet | Yes | — | — | — | — |
+| Petit Planet | Yes | — | — | Automatic opt-in and commands | — |
 | Tears of Themis | Yes | — | — | Automatic opt-in and commands | — |
 | Genshin Impact | Yes | Yes | Yes | Automatic and commands | Hilichurl Workshop |
 | Honkai: Star Rail | Yes | Yes | Yes | Automatic and commands | Traveling Mimo |
@@ -30,6 +30,12 @@ daylight-saving changes.
     same check-in flow. Complete any CAPTCHA in HoYoLAB.
   - The endpoint setup is based on [upstream Petit Planet support](https://github.com/torikushiii/hoyolab-auto/commit/88ce9f96564c47dd8be7ea2fdfe197ff2f967cc1)
     and has been tested with simulated responses.
+  - **Code redemption** takes an explicit `redeemCode: true` on each account.
+    For the scheduled job and `/redeem`, choose a verified character with
+    [`character.uid` and `character.region`](CHARACTERS.md) or use the game-record
+    character. Use a cookie that includes `_MHYUUID`. Redemption sends the
+    configured language. If a CAPTCHA is required, use the manual link in the failure
+    message.
 
 - **Tears of Themis**:
   - **Daily check-in**: Runs every midnight local time.
@@ -93,3 +99,13 @@ Weekly reminders only run for Genshin Impact, Honkai: Star Rail, and Zenless
 Zone Zero. Reminders omit objectives when the game data is incomplete. For
 Zenless, set `weekliesCheck` to `false` on the account to disable weekly
 reminders. Omitting the setting keeps them enabled.
+
+## Public code feeds
+
+HoYoUtils uses `https://api.ennead.cc/mihoyo` by default. Set the top-level
+`codeApi` option in `config.json5` to a base URL or an ordered list of base
+URLs for [hoyoverse-api](https://github.com/torikushiii/hoyoverse-api)-compatible
+instances. For example, `codeApi: ['http://localhost:3000/mihoyo',
+'https://api.ennead.cc/mihoyo']`. The client appends `/<game>/codes` and uses
+the first successful response containing an `active` array, including an
+empty array. HoYoLAB cookies are only used for HoYoverse requests.

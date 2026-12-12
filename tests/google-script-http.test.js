@@ -417,22 +417,24 @@ test("Apps Script keeps history and paused-code state distinct for servers witho
 	assert.equal(properties.has("genshin_os_future_a_999_redeemed_codes"), true);
 });
 
-test("Apps Script Petit Planet confirms check-in with its desktop profile and has no redemption", async () => {
-	const petit = { name: "petit", id: 10, region: "os_euro" };
-	const { context, replies, requests } = setup(petit, "it-it");
-	context.testEntries = [cookie, { cookie: cookie.replace("123", "124") }];
+test("Apps Script Petit Planet confirms check-in with its desktop profile and redeems on the verified server", async () => {
+	const petit = { name: "petit", id: 10, region: "prod_official_eu" };
+	const { context, replies, requests, properties } = setup(petit, "it-it");
+	context.testEntries = [cookie, { cookie: cookie.replace("123", "124"), character: { uid: "789", region: "prod_official_us" } }];
 	vm.runInContext("config.petit.data = testEntries; config.enableCodeRedemption = true;", context);
 	replies.push(
-		{ body: { retcode: 0, data: { list: []} } }, { body: { retcode: -10002 } }, { body: card(petit) }, { body: signInfo() }, { body: home }, { body: { retcode: 0 } }, { body: signInfo(true) }
+		{ body: { retcode: 0, data: { list: []} } }, { body: { retcode: -10002 } }, { body: card(petit) }, { body: { retcode: 0, data: { list: [{ game_biz: "hyg_global", game_uid: "789", region: "prod_official_us", nickname: "Selected", level: 8 }]} } }, { body: signInfo() }, { body: home }, { body: { retcode: 0 } }, { body: signInfo(true) }, { body: { active: [{ code: "PLANET" }]} }, { body: { retcode: 0 } }
 	);
 	const results = await vm.runInContext("checkInAllGames()", context);
 	assert.equal(results.length, 1);
 	assert.equal(results[0].platform, "petit");
-	assert.equal(results[0].account.uid, "456");
-	assert.equal(requests.length, 7);
+	assert.equal(results[0].account.uid, "789");
+	assert.equal(requests.length, 10);
 	const [discovery] = requests;
-	const [info, awards, sign, confirmation] = requests.slice(3);
+	const [info, awards, sign, confirmation] = requests.slice(4);
 	assert.equal(discovery.url.hostname, "bbs-api-os.hoyolab.com");
+	assert.equal(requests[3].url.pathname, "/account/binding/api/getUserGameRolesOfRegionByCookieToken");
+	assert.deepEqual(Object.fromEntries(requests[3].url.searchParams), { game_biz: "hyg_global", region: "prod_official_us", t: "1700000000123" });
 	for (const request of [info, awards, sign, confirmation]) {
 		assert.match(request.url.pathname, /^\/event\/luna\/hyg\/os\//);
 		assert.equal(request.url.searchParams.get("lang"), "it-it");
@@ -441,12 +443,27 @@ test("Apps Script Petit Planet confirms check-in with its desktop profile and ha
 		assert.match(request.options.headers["User-Agent"], /Windows/);
 	}
 	assert.deepEqual(JSON.parse(sign.options.payload), { act_id: "e202611201450041" });
-	assert.equal((await vm.runInContext("manuallyRedeemCodes('petit', true)", context)).success, false);
-	assert.equal(requests.length, 7);
+	const [feed, redemption] = requests.slice(8);
+	assert.equal(feed.url.href, "https://api.ennead.cc/mihoyo/petitplanet/codes");
+	assert.equal(redemption.url.href, "https://hyg-sdk-os.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk");
+	assert.equal(redemption.options.headers.Origin, "https://planet.hoyoverse.com");
+	assert.equal(redemption.options.method, "POST");
+	assert.deepEqual(JSON.parse(redemption.options.payload), {
+		t: 1700000000123,
+		uid: "789",
+		region: "prod_official_us",
+		cdkey: "PLANET",
+		game_biz: "hyg_global",
+		lang: "it",
+		platform: "4",
+		device_uuid: "synthetic-browser"
+	});
+	assert.equal(properties.get("petit_NA_789_redeemed_codes"), "[\"PLANET\"]");
+	assert.equal(vm.runInContext("typeof redeemPetitPlanetCodes", context), "function");
 
 	replies.push({ body: signInfo(true) }, { body: signInfo(true) });
 	await vm.runInContext("keepAliveCookies()", context);
-	assert.ok(requests.slice(7).every(({ url }) => url.pathname.endsWith("/info")));
+	assert.ok(requests.slice(10).every(({ url }) => url.pathname.endsWith("/info")));
 });
 
 test("Apps Script Petit Planet stops on CAPTCHA and does not report an unconfirmed POST", async () => {

@@ -21,7 +21,7 @@ function createCheckInResultBuilder (game) {
 	const { logo, color } = game;
 	return (account, { failed, result, total, award }, region = app.HoyoLab.getRegion(account.region)) => ({
 		...(failed && { failed }),
-		uid: account.uid,
+		uid: account.checkInUid ?? account.uid,
 		...(account.hoyolabUid && { hoyolabUid: account.hoyolabUid, characterUid: account.characterUid }),
 		platform: game.name,
 		rank: account.level,

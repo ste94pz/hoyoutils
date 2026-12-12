@@ -3,54 +3,9 @@ const { REDEMPTION_URL, requestRedemption } = require("../../hoyolab-modules/gen
 
 const { redemptionHttpFailure } = require("../../hoyolab-modules/redemption-request.js");
 
-let version;
+const { fetchApiCodes } = require("./api.js");
 
-const fetchData = async () => {
-	if (typeof version === "undefined") {
-		try {
-			const { execSync } = require("child_process");
-			const hash = execSync("git rev-parse --short HEAD").toString().trim();
-
-			version = `HoyoLabAuto@${hash}`;
-		}
-		catch {
-			version = "HoyoLabAuto";
-		}
-	}
-
-	const res = await app.Got("API", {
-		url: "https://api.ennead.cc/mihoyo/genshin/codes",
-		responseType: "json",
-		throwHttpErrors: false,
-		headers: {
-			"User-Agent": version
-		}
-	});
-
-	if (res.statusCode !== 200) {
-		app.Logger.debug("GenshinAPI", {
-			statusCode: res.statusCode
-		});
-
-		return [];
-	}
-
-	const codes = res.body.active;
-	if (!Array.isArray(codes)) {
-		app.Logger.debug("GenshinAPI", {
-			message: t("API returned malformed data"),
-			body: res.body
-		});
-
-		return [];
-	}
-
-	return codes.map((i) => ({
-		code: i.code,
-		rewards: i.rewards,
-		source: "genshin-api"
-	}));
-};
+const fetchData = () => fetchApiCodes("genshin", "GenshinAPI", "genshin-api");
 
 const redeemCodes = async (accountData, code, { persist = true } = {}) => {
 	const res = await requestRedemption(accountData, code.code, REDEMPTION_URL, { persist });

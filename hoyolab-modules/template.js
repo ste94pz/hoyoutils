@@ -125,7 +125,7 @@ module.exports = class HoyoLab {
 
 			if (["honkai", "tot", "petit"].includes(this.#name)) {
 				const parsedCookie = this.#parseCookie(account.cookie);
-				if (this.#name === "tot" && account.redeemCode !== undefined && typeof account.redeemCode !== "boolean") {
+				if (this.#name !== "honkai" && account.redeemCode !== undefined && typeof account.redeemCode !== "boolean") {
 					throw new app.Error({ message: t("Invalid redeemCode provided for HoyoLab expected boolean.") });
 				}
 				this.#data.push({
@@ -136,6 +136,12 @@ module.exports = class HoyoLab {
 					...(this.#name === "tot" && {
 						redeemCode: account.redeemCode === undefined ? undefined : account.redeemCode && parsedCookie.codeRedeem,
 						redeemCodeConfigured: account.redeemCode
+					}),
+					...(this.#name === "petit" && {
+						redeemCode: account.redeemCode === true && parsedCookie.codeRedeem,
+						redeemCodeConfigured: account.redeemCode === true,
+						character,
+						discord: account.discord ?? null
 					}),
 					allowedPlatforms: account.allowedPlatforms ?? null
 				});
@@ -504,9 +510,6 @@ module.exports = class HoyoLab {
 	}
 
 	static async redeemCode (game, uid, code, { force = false } = {}) {
-		if (game === "petit") {
-			return { success: false, data: { reason: t("Code redemption is not supported for Petit Planet.") } };
-		}
 		// eslint-disable-next-line object-curly-spacing
 		const accountData = HoyoLab.getActiveAccounts({ whitelist: game, uid });
 		if (accountData.length === 0) {
@@ -613,7 +616,7 @@ module.exports = class HoyoLab {
 		}
 
 		const accounts = HoyoLab.list.filter(platform => !game || platform.name === game).flatMap(platform => platform.accounts);
-		return accounts.find(account => account.uid === uid) ?? null;
+		return accounts.find(account => account.uid === uid || account.checkInUid === uid) ?? null;
 	}
 
 	static getRegion (region) {
@@ -633,11 +636,13 @@ module.exports = class HoyoLab {
 			case "os_euro":
 			case "prod_gf_eu":
 			case "prod_official_eur":
+			case "prod_official_eu":
 				return "EU";
 			case "usa01":
 			case "os_usa":
 			case "prod_gf_us":
 			case "prod_official_usa":
+			case "prod_official_us":
 				return "NA";
 			default:
 				return t("Unknown");

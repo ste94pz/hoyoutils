@@ -14,7 +14,8 @@ const REDEMPTION_GAME_BIZ = {
 	genshin: "hk4e_global",
 	starrail: "hkrpg_global",
 	nap: "nap_global",
-	tot: "nxx_global"
+	tot: "nxx_global",
+	petit: "hyg_global"
 };
 
 const getRedemptionAccount = account => account.redemptionQueueAccount ?? account;
@@ -25,6 +26,9 @@ const isRedemptionLoginExpired = result => result.statusCode === 401
 
 const isTemporaryFailure = (res) => res.statusCode !== 200
 	|| (res.body?.retcode !== 0 && res.body?.retcode !== -2011 && !FINAL_REDEMPTION_ERRORS.has(res.body?.retcode));
+
+const requiresRedemptionCaptcha = res => res.body?.retcode === 0
+	&& Boolean(res.body.data?.gee_test_param?.should_pop_verify);
 
 const redemptionHttpFailure = ({ statusCode }, onFailure = () => ({ success: false })) => statusCode === 401
 	? { success: false, loginExpired: true, statusCode }
@@ -77,7 +81,7 @@ const savePendingCode = (gameBiz, account, code) => updatePending(accountKey(gam
 
 const canRestoreRedemption = account => account.redeemCode === false
 	&& account.redeemCodeConfigured === true
-	&& (!["starrail", "nap"].includes(account.platform) || Boolean(account.redemptionDeviceUuid))
+	&& (!["starrail", "nap", "petit"].includes(account.platform) || Boolean(account.redemptionDeviceUuid))
 	&& app.HoyoLab.hasRefreshCookie?.(account.cookie);
 
 const getRedemptionCookieHash = account => {
@@ -217,7 +221,7 @@ const redemptionRequest = async (options, { persist = false, profile = "HoYoLabD
 			nextRequestAt.set(key, Date.now() + Math.max(REQUEST_INTERVAL, cooldown));
 		}
 
-		if (res.statusCode === 200 && [0, -2017].includes(res.body?.retcode)) {
+		if (res.statusCode === 200 && [0, -2017].includes(res.body?.retcode) && !requiresRedemptionCaptcha(res)) {
 			await app.Cache.set({ key: historyKey, value: true });
 		}
 		if (!isTemporaryFailure(res)) {
@@ -262,5 +266,6 @@ module.exports.getRedemptionAccount = getRedemptionAccount;
 module.exports.getRedemptionCookieHash = getRedemptionCookieHash;
 module.exports.isRedemptionLoginExpired = isRedemptionLoginExpired;
 module.exports.redemptionHttpFailure = redemptionHttpFailure;
+module.exports.requiresRedemptionCaptcha = requiresRedemptionCaptcha;
 module.exports.canRestoreRedemption = canRestoreRedemption;
 module.exports.redeemWithRefresh = redeemWithRefresh;

@@ -6,7 +6,8 @@ const REDEMPTION_LINKS = {
 	starrail: "https://hsr.hoyoverse.com/gift",
 	nap: "https://zenless.hoyoverse.com/redemption",
 	zenless: "https://zenless.hoyoverse.com/redemption",
-	tot: "https://tot.hoyoverse.com/gift/"
+	tot: "https://tot.hoyoverse.com/gift/",
+	petit: "https://planet.hoyoverse.com/en-us/redeem"
 };
 const notifications = new Map();
 const CODE_ALREADY_USED_ERRORS = new Set([-2006, -2017]);

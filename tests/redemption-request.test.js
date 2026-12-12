@@ -31,7 +31,7 @@ const harness = (store = new Map(), samples = [0]) => {
 			set: async ({ key, value }) => store.set(key, structuredClone(value)),
 			delete: async key => store.delete(key)
 		},
-		Config: { get: () => "en-us" },
+		Config: { get: key => key === "language" ? "en-us" : undefined },
 		Error,
 		Date,
 		Logger: { info () {}, log () {}, debug () {}, warn: (...args) => state.warnings.push(args) },

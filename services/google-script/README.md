@@ -98,7 +98,7 @@ The screenshots below are retained from the original HoyoLab Auto guide.
      Endpoint configuration follows the [upstream integration](https://github.com/torikushiii/hoyolab-auto/commit/88ce9f96564c47dd8be7ea2fdfe197ff2f967cc1).
 
    - **Select a character (optional):** For Genshin Impact, Honkai: Star Rail,
-     and Zenless Zone Zero, an entry can specify the in-game UID and exact server
+     Zenless Zone Zero, and Petit Planet, an entry can specify the in-game UID and exact server
      code, using the same `character` format as the [Node.js bot](../../docs/CHARACTERS.md):
 
      ```javascript
@@ -132,8 +132,11 @@ The screenshots below are retained from the original HoyoLab Auto guide.
 
    - **Automatic code redemption (optional):** Set `enableCodeRedemption` to
      `true` to redeem new codes on each scheduled run, including when the
-     account has already checked in that day. Not supported for Honkai Impact
-     3rd or Petit Planet.
+     account has already checked in that day. Petit Planet uses the selected character
+     or falls back to the HoYoLAB game record and supports the `redeemPetitPlanetCodes`
+     function for an on-demand run. Its redemption cookie must include
+     `_MHYUUID`. The script supports automatic redemption
+     for Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, and Petit Planet.
 
      ```javascript
      const config = {

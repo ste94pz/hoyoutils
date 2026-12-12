@@ -1,5 +1,5 @@
 /* exported resetAllRedeemedCodes, viewAllRedeemedCodes, setTimeout, keepAliveCookies,
- setupCookieKeepAlive, checkInAllGames, redeemGenshinCodes, redeemStarRailCodes, redeemZenlessCodes */
+ setupCookieKeepAlive, checkInAllGames, redeemGenshinCodes, redeemStarRailCodes, redeemZenlessCodes, redeemPetitPlanetCodes */
 // Global entry points and compatibility helpers are available to Apps Script.
 /* global PropertiesService, UrlFetchApp, Utilities, HoyoLabI18n, ScriptApp */
 // Account entries accept cookie strings or { cookie, character: { uid, region } }; see README.
@@ -159,13 +159,14 @@ const DEFAULT_CONSTANTS = {
 };
 
 const CHECK_IN_GAMES = Object.keys(DEFAULT_CONSTANTS);
-const REDEMPTION_GAMES = new Set(["genshin", "starrail", "zenless"]);
+const REDEMPTION_GAMES = new Set(["genshin", "starrail", "zenless", "petit"]);
 
 // Web redemption pages, used to offer a manual fallback when redemption fails
 const REDEMPTION_LINKS = {
 	genshin: "https://genshin.hoyoverse.com/en/gift",
 	starrail: "https://hsr.hoyoverse.com/gift",
-	zenless: "https://zenless.hoyoverse.com/redemption"
+	zenless: "https://zenless.hoyoverse.com/redemption",
+	petit: "https://planet.hoyoverse.com/en-us/redeem"
 };
 
 const REDEEM_ERROR_MESSAGES = {
@@ -212,7 +213,7 @@ function isAuthenticationError (data) {
 		|| /(?:please\s+)?log\s*in|login/i.test(String(data?.message ?? ""));
 }
 
-const CHARACTER_GAME_BIZ = { genshin: "hk4e_global", starrail: "hkrpg_global", zenless: "nap_global" };
+const CHARACTER_GAME_BIZ = { genshin: "hk4e_global", starrail: "hkrpg_global", zenless: "nap_global", petit: "hyg_global" };
 
 function normalizeScriptAccount (entry, gameName) {
 	const account = typeof entry === "string" ? { cookie: entry } : entry;
@@ -338,7 +339,7 @@ class Game {
 					continue;
 				}
 
-				if (this.name !== "petit") {
+				if (this.name !== "petit" || accountDetails.server) {
 					this.redemptionAccounts.push({ ...accountDetails, cookie });
 				}
 				const info = await this.getSignInfo(cookie);
@@ -420,7 +421,7 @@ class Game {
 
 	async getAccountDetails (cookieData, ltuid, character) {
 		if (this.name === "petit") {
-			return this.getPetitAccountDetails(cookieData, ltuid);
+			return this.getPetitAccountDetails(cookieData, ltuid, character);
 		}
 		try {
 			const headers = this.getRequestHeaders(cookieData, this.name === "zenless");
@@ -476,7 +477,7 @@ class Game {
 		}
 	}
 
-	async getPetitAccountDetails (cookie, ltuid) {
+	async getPetitAccountDetails (cookie, ltuid, character) {
 		let card;
 		try {
 			const url = `https://bbs-api-os.hoyolab.com/game_record/card/wapi/getGameRecordCard?${encodeQuery({ uid: ltuid })}`;
@@ -489,11 +490,15 @@ class Game {
 		catch {
 			console.warn(`${this.fullName}:login`, t("Could not load the Petit Planet game record card."));
 		}
+		const role = character ? await this.getSelectedCharacter(cookie, character) : card;
 		const details = {
-			uid: card?.game_role_id ? String(card.game_role_id) : `HoYoLAB ${ltuid}`,
-			nickname: card?.nickname || t("Unknown"),
-			rank: card?.level ?? t("Unknown"),
-			region: this.fixRegion(card?.region)
+			uid: role?.game_role_id ? String(role.game_role_id) : `HoYoLAB ${ltuid}`,
+			nickname: role?.nickname || t("Unknown"),
+			rank: role?.level ?? t("Unknown"),
+			region: this.fixRegion(role?.region),
+			...(/^[1-9]\d*$/.test(String(role?.game_role_id))
+				&& typeof role.region === "string" && /^[a-z][a-z0-9_]*$/.test(role.region)
+				&& { server: role.region })
 		};
 		saveAccountDetails(this, cookie, details);
 		return details;
@@ -525,9 +530,16 @@ class Game {
 		let response;
 		let data;
 		try {
-			response = await UrlFetchApp.fetch(`https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByLtoken?${encodeQuery({
-				game_biz: CHARACTER_GAME_BIZ[this.name], region: character.region
-			})}`, { method: "GET", muteHttpExceptions: true, headers: this.getRequestHeaders(cookieData) });
+			const giftOrigin = this.name === "petit" ? "https://planet.hoyoverse.com" : null;
+			const endpoint = giftOrigin
+				? "https://api-account-os.hoyoverse.com/account/binding/api/getUserGameRolesOfRegionByCookieToken"
+				: "https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByLtoken";
+			const query = { game_biz: CHARACTER_GAME_BIZ[this.name], region: character.region, ...(giftOrigin && { t: Date.now() }) };
+			const headers = {
+				...this.getRequestHeaders(cookieData),
+				...(giftOrigin && { Origin: giftOrigin, Referer: `${giftOrigin}/`, "x-rpc-language": getApiLanguage() })
+			};
+			response = await UrlFetchApp.fetch(`${endpoint}?${encodeQuery(query)}`, { method: "GET", muteHttpExceptions: true, headers });
 			data = JSON.parse(response.getContentText());
 		}
 		catch {
@@ -715,11 +727,13 @@ class Game {
 			case "os_euro":
 			case "prod_gf_eu":
 			case "prod_official_eur":
+			case "prod_official_eu":
 				return "EU";
 			case "usa01":
 			case "os_usa":
 			case "prod_gf_us":
 			case "prod_official_usa":
+			case "prod_official_us":
 				return "NA";
 			default:
 				return "Unknown";
@@ -815,6 +829,7 @@ class Game {
 			case "genshin": return "genshin";
 			case "starrail": return "starrail";
 			case "zenless": return "zenless";
+			case "petit": return "petitplanet";
 			default: throw new Error(t `Unknown game: ${this.name}`);
 		}
 	}
@@ -855,7 +870,10 @@ class Game {
 
 			// Check for authentication errors and other failures
 			if (data.retcode !== 0) {
-				if (data.retcode === -1071) {
+				if (this.name === "petit") {
+					console.error(this.fullName, `Code redemption failed (retcode ${Number.isInteger(data.retcode) ? data.retcode : "N/A"})`);
+				}
+				else if (data.retcode === -1071) {
 					console.error(t `Authentication error for code ${code} in ${target}: ${data.message}. Try logging in via incognito mode and get a fresh cookie from there.`);
 				}
 				else {
@@ -872,7 +890,12 @@ class Game {
 				};
 			}
 
-			console.log(t `Code ${code} successfully redeemed for ${target}:`, data);
+			if (this.name === "petit" && data.data?.gee_test_param?.should_pop_verify) {
+				return { code, rewards, success: false, retryable: false, message: t("Captcha required, please redeem manually") };
+			}
+			if (this.name !== "petit") {
+				console.log(t `Code ${code} successfully redeemed for ${target}:`, data);
+			}
 			return {
 				code,
 				rewards,
@@ -882,24 +905,30 @@ class Game {
 			};
 		}
 		catch (e) {
-			console.error(t `Error redeeming code ${code} for ${target}:`, e);
+			const message = this.name === "petit" ? t("The redemption request failed.") : e.message;
+			console.error(this.fullName, message);
 			return {
 				code,
 				rewards,
 				success: false,
 				retryable: true,
-				message: e.message
+				message
 			};
 		}
 	}
 
 	getRedemptionRequest (account, code) {
-		const lang = getApiLanguage().split("-")[0];
+		if (this.name === "petit" && !account.server) {
+			return { error: t("Could not find a Petit Planet character for code redemption.") };
+		}
+		const locale = getApiLanguage();
+		const lang = this.name === "petit" && ["zh-cn", "zh-tw"].includes(locale) ? locale : locale.split("-")[0];
 		const region = account.server || this.mapToInternalRegion(account.region);
 		const origin = {
 			genshin: "https://genshin.hoyoverse.com",
 			starrail: "https://hsr.hoyoverse.com",
-			zenless: "https://zenless.hoyoverse.com"
+			zenless: "https://zenless.hoyoverse.com",
+			petit: "https://planet.hoyoverse.com"
 		}[this.name];
 		const headers = { ...this.getRequestHeaders(account.cookie), Origin: origin, Referer: `${origin}/` };
 		const options = { method: "GET", muteHttpExceptions: true, headers };
@@ -907,7 +936,7 @@ class Game {
 			uid: account.uid,
 			region,
 			cdkey: code,
-			game_biz: { genshin: "hk4e_global", starrail: "hkrpg_global", zenless: "nap_global" }[this.name],
+			game_biz: { genshin: "hk4e_global", starrail: "hkrpg_global", zenless: "nap_global", petit: "hyg_global" }[this.name],
 			lang
 		};
 		const url = this.getBaseRedemptionUrl();
@@ -969,6 +998,7 @@ class Game {
 			case "genshin": return "https://public-operation-hk4e.hoyoverse.com/common/apicdkey/api/webExchangeCdkey";
 			case "starrail": return "https://public-operation-hkrpg.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk";
 			case "zenless": return "https://public-operation-nap.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk";
+			case "petit": return "https://hyg-sdk-os.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk";
 			default: throw new Error(t `Unknown game: ${this.name}`);
 		}
 	}
@@ -1417,6 +1447,9 @@ function manuallyRedeemCodes (gameName, forceRedeem = false) {
 			if (!accountDetails) {
 				return { success: false, message: t `Failed to get account details for ${gameName}` };
 			}
+			if (gameName === "petit" && !accountDetails.server) {
+				return { success: false, message: t("Could not find a Petit Planet character for code redemption.") };
+			}
 
 			const account = { ...accountDetails, cookie: cookieData };
 
@@ -1463,6 +1496,10 @@ function redeemStarRailCodes () {
 
 function redeemZenlessCodes () {
 	return manuallyRedeemCodes("zenless", false);
+}
+
+function redeemPetitPlanetCodes () {
+	return manuallyRedeemCodes("petit", false);
 }
 
 // Uses the same catalog and formatter as the Node.js application and setup page.

@@ -1,6 +1,6 @@
 const redemptionRequest = require("./redemption-request.js");
 const { REDEMPTION_GAME_BIZ } = redemptionRequest;
-const { getLanguageOnly } = require("../gots/hoyolab-contexts/language.js");
+const { getLanguage, getLanguageOnly } = require("../gots/hoyolab-contexts/language.js");
 
 const MISSING_DEVICE_MESSAGE = "Missing _MHYUUID required for browser redemption. Please configure a newly acquired cookie.";
 
@@ -12,6 +12,14 @@ const GAME_CONTRACTS = {
 	zenless: {
 		gameBiz: REDEMPTION_GAME_BIZ.nap,
 		origin: "https://zenless.hoyoverse.com"
+	},
+	petit: {
+		gameBiz: REDEMPTION_GAME_BIZ.petit,
+		origin: "https://planet.hoyoverse.com",
+		language: () => {
+			const locale = getLanguage();
+			return ["zh-cn", "zh-tw"].includes(locale) ? locale : locale.split("-")[0];
+		}
 	}
 };
 
@@ -35,7 +43,7 @@ const requestBrowserRedemption = (game, accountData, code, url, options = {}) =>
 			throwHttpErrors: false,
 			json: {
 				t: Date.now(),
-				lang: getLanguageOnly(),
+				lang: (contract.language ?? getLanguageOnly)(),
 				game_biz: contract.gameBiz,
 				uid: accountData.uid,
 				region: accountData.region,

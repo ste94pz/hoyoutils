@@ -1,10 +1,13 @@
 const { t } = require("../localization/index.js");
+const { getLanguage } = require("../gots/hoyolab-contexts/language.js");
 
 const ROLE_URL = "https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByLtoken";
+const GIFT_ROLE_URL = "https://api-account-os.hoyoverse.com/account/binding/api/getUserGameRolesOfRegionByCookieToken";
 const games = {
 	genshin: { biz: "hk4e_global" },
 	starrail: { biz: "hkrpg_global" },
-	nap: { biz: "nap_global" }
+	nap: { biz: "nap_global" },
+	petit: { biz: "hyg_global", giftOrigin: "https://planet.hoyoverse.com" }
 };
 
 const normalizeCharacter = (character, game) => {
@@ -26,14 +29,17 @@ const selectCharacter = async (account, game, card) => {
 		return card;
 	}
 	const selected = normalizeCharacter(account.character, game);
-	const { biz } = games[game];
+	const { biz, giftOrigin } = games[game];
 	const res = await app.Got("HoYoLabDesktopWeb", {
-		url: ROLE_URL,
+		url: giftOrigin ? GIFT_ROLE_URL : ROLE_URL,
 		method: "GET",
 		responseType: "json",
 		throwHttpErrors: false,
-		searchParams: { game_biz: biz, region: selected.region },
-		headers: { Cookie: account.cookie }
+		searchParams: { game_biz: biz, region: selected.region, ...(giftOrigin && { t: Date.now() }) },
+		headers: {
+			Cookie: account.cookie,
+			...(giftOrigin && { Origin: giftOrigin, Referer: `${giftOrigin}/`, "x-rpc-language": getLanguage() })
+		}
 	});
 	if (res.statusCode !== 200 || res.body?.retcode !== 0 || !Array.isArray(res.body?.data?.list)) {
 		throw new app.Error({ message: t("Could not verify the selected character. Check the account cookie and try again.") });

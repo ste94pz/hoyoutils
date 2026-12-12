@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [HoYoUtils](../README.md)
 
-For Genshin Impact, Honkai: Star Rail, and Zenless Zone Zero, select a character
+For Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, and Petit Planet, select a character
 explicitly in each `accounts[].data[]` entry when the account has characters on
 multiple servers:
 
@@ -24,6 +24,7 @@ edit, and export the selection without accessing your account.
 | Genshin Impact | `os_usa`, `os_euro`, `os_asia`, `os_cht` |
 | Honkai: Star Rail | `prod_official_usa`, `prod_official_eur`, `prod_official_asia`, `prod_official_cht` |
 | Zenless Zone Zero | `prod_gf_us`, `prod_gf_eu`, `prod_gf_jp`, `prod_gf_sg` |
+| Petit Planet | `prod_official_us`, `prod_official_eu`, `prod_official_asia`, `prod_official_cht` |
 
 ## Multiple entries and event ownership
 
