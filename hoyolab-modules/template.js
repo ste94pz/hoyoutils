@@ -2,7 +2,7 @@ const { normalizeCharacter } = require("./character-selection.js");
 const { t } = require("../localization/index.js");
 const { AsyncLocalStorage } = require("node:async_hooks");
 
-const { requestPassportRefresh } = require("./passport-request.js");
+const { passportRefreshPath, readPassportTokens, requestPassportRefresh } = require("./passport-request.js");
 const { canRedeem, redeemWithRefresh, REDEMPTION_GAME_BIZ, wasRedeemed } = require("./redemption-request.js");
 
 const { normalizeNotesAlerts } = require("./notes-alert-settings.js");
@@ -10,7 +10,7 @@ const DataCache = require("./cache.js");
 const CustomHoyoError = require("./error-messages.js");
 
 const REFRESHABLE_TOKENS = ["ltoken_v2", "cookie_token_v2"];
-const REFRESH_API = "https://sg-public-api.hoyoverse.com/account/ma-passport/token/getBySToken";
+const REFRESH_API = `https://sg-public-api.hoyoverse.com${passportRefreshPath}`;
 
 const validateHilichurlBindingConsent = (bindCharacter, character, game) => {
 	if (bindCharacter !== undefined && typeof bindCharacter !== "boolean") {
@@ -717,7 +717,8 @@ module.exports = class HoyoLab {
 			return { success: false, reason: `HTTP ${res.statusCode}` };
 		}
 
-		if (res.body?.retcode !== 0 || !Array.isArray(res.body?.data?.tokens)) {
+		const tokens = readPassportTokens(res.body);
+		if (!tokens) {
 			app.Logger.log(`${this.fullName}:UpdateCookie`, {
 				message: t("Failed to update cookie"),
 				args: {
@@ -727,16 +728,6 @@ module.exports = class HoyoLab {
 			});
 
 			return { success: false, reason: t("Invalid response") };
-		}
-
-		const tokens = {};
-		for (const token of res.body.data.tokens) {
-			if (token.token_type === 2) {
-				tokens.ltoken_v2 = token.token;
-			}
-			else if (token.token_type === 4) {
-				tokens.cookie_token_v2 = token.token;
-			}
 		}
 
 		if (!tokens.ltoken_v2 || !tokens.cookie_token_v2) {

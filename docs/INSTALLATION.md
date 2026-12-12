@@ -30,10 +30,12 @@
        npm run setup
        ```
 
-       Open the printed local URL. Add cookies and platform tokens in
-       **Credentials**, configure your games and notification platforms, and
-       save. Keep the URL private while the configurator is running. Press
-       Ctrl+C in that terminal to close the configurator.
+       Open the printed local URL. Under **Credentials**, you can
+       [sign in to HoYoLAB](AUTHENTICATION.md#get-a-hoyolab-cookie), add an
+       existing cookie, and enter your platform credentials. Configure your
+       game accounts and save the configuration.
+       Keep the URL private while the configurator is running. Press Ctrl+C in
+       that terminal to close the configurator.
 
     2. **Manual configuration.** Copy `default.config.json5` to `config.json5`.
 

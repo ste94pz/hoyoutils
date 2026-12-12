@@ -14,6 +14,7 @@
     <script src="/secret-references.js" defer></script>
     <script src="/guided-fields.js" defer></script>
     <script src="/notes-impact-view.js" defer></script>
+    <script src="/hoyo-login-view.js" defer></script>
     <script src="/guided.js" defer></script>
 </head>
 <body>
@@ -67,10 +68,30 @@
                 <section id="credentials" aria-labelledby="credentials-title" hidden>
                     <h2 id="credentials-title" data-i18n="Credentials">Credentials</h2>
                     <p data-i18n="Save HoYoLAB cookies under a name so they can be reused across games. Platform credentials are linked by ID.">Save HoYoLAB cookies under a name so they can be reused across games. Platform credentials are linked by ID.</p>
+                    <button id="hoyo-login-open" type="button" data-i18n="Sign in to HoYoLAB">Sign in to HoYoLAB</button>
                     <div id="credentials-fields"></div>
                 </section>
             </fieldset>
         </form>
+        <dialog id="hoyo-login" aria-labelledby="hoyo-login-title">
+            <h2 id="hoyo-login-title" data-i18n="Sign in to HoYoLAB">Sign in to HoYoLAB</h2>
+            <form id="hoyo-login-form" autocomplete="off">
+                <fieldset id="hoyo-login-fields">
+                    <label class="field"><span data-i18n="Cookie name">Cookie name</span><input id="hoyo-login-name" type="text" required maxlength="100" autofocus></label>
+                    <label class="field"><span data-i18n="HoYoLAB email or username">HoYoLAB email or username</span><input id="hoyo-login-account" type="text" required maxlength="245" autocapitalize="off" spellcheck="false"></label>
+                    <label class="field"><span data-i18n="HoYoLAB password">HoYoLAB password</span><input id="hoyo-login-password" type="password" required maxlength="245"></label>
+                </fieldset>
+                <fieldset id="hoyo-login-email" hidden disabled>
+                    <label class="field"><span data-i18n="Email verification code">Email verification code</span><input id="hoyo-login-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+                </fieldset>
+                <p id="hoyo-login-status" role="status"></p>
+                <iframe id="hoyo-captcha" title="HoYoLAB CAPTCHA" sandbox="allow-scripts" hidden></iframe>
+                <div class="actions">
+                    <button id="hoyo-login-submit" type="submit" data-i18n="Sign in">Sign in</button>
+                    <button id="hoyo-login-cancel" type="button" data-i18n="Cancel">Cancel</button>
+                </div>
+            </form>
+        </dialog>
         <p class="portable"><a href="/setup/config/index.html" data-i18n="Import and export portable configuration files">Import and export portable configuration files</a></p>
     </main>
 </body>

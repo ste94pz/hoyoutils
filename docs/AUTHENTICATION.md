@@ -2,12 +2,35 @@
 
 [Documentation index](README.md) · [HoYoUtils](../README.md)
 
-For a detailed usage guide, refer to this gist: [Cookie
-Guide](https://gist.github.com/torikushiii/59eff33fc8ea89dbc0b2e7652db9d3fd).
+## Get a HoYoLAB cookie
+
+1. Run `npm run setup` and open the local URL printed in your terminal.
+2. Under **Credentials → Sign in to HoYoLAB**, name the cookie and enter your
+   HoYoLAB email or username and password. Complete the CAPTCHA if prompted.
+3. If HoYoLAB requests email verification, enter the code it sends during
+   sign-in.
+4. Under **Game accounts**, select the cookie in **Saved HoYoLAB cookie**.
+   Use **Add a setting** if the field is missing. Click **Save configuration**
+   to write the cookie to `secrets.json5`.
+
+The configurator obtains a full cookie with `stoken` for automatic renewal.
+It keeps your password and verification code out of the saved files. To
+replace a cookie shared by multiple games, sign in with the same HoYoLAB
+account, reuse the saved cookie name and confirm the replacement.
+
+You can also add a cookie manually under **Credentials**. Cookies copied
+from normal HoYoLAB website requests usually do not include `stoken`.
+See the [manual cookie guide](https://gist.github.com/torikushiii/59eff33fc8ea89dbc0b2e7652db9d3fd)
+for browser extraction.
+The optional [HoYoLAB cookie helper](https://github.com/Smexhy/hoyolab-cookie-helper)
+can obtain a full cookie through app login on Windows, macOS or Linux.
+Keep the cookie and `secrets.json5` private.
 
 The configured cookie must contain `ltoken_v2`, `ltuid_v2` and `ltmid_v2`, even
 when `stoken` is present. Redemption also uses `cookie_token_v2`,
 `account_id_v2` and `account_mid_v2`.
+
+## On-demand refresh
 
 HoYoUtils starts requests with the current tokens. When an authenticated API
 request is explicitly rejected (HTTP `401`, API code `-100`, `-10001`, or
@@ -31,13 +54,7 @@ latest success time is also saved in `data/cache.json` under
 `hoyolab:cookie-refresh:<account-id>:last-success`, without cookies or tokens.
 A cache-write failure is logged and does not undo a successful refresh.
 
-Keep the configured cookie private. Cookies copied from normal HoYoLAB website
-requests usually do not include `stoken`. The optional [HoYoLAB cookie
-helper](https://github.com/Smexhy/hoyolab-cookie-helper) obtains it through an
-app login flow on Windows, macOS, or Linux. It is a third-party helper and is
-only needed to obtain credentials for on-demand refresh.
-
-### Sharing one cookie across games
+## Sharing one cookie across games
 
 If several games use the same HoYoLAB login, define the cookie once under
 `'@secret:cookie.main'` in `secrets.json5` and use the exact same placeholder

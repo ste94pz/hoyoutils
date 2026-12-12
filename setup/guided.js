@@ -1,5 +1,5 @@
 /* eslint-env browser */
-/* global configSession, notesImpactView, guidedFields, localizePage, setLocalizedText, HoyoLabI18n, secretReferences */
+/* global configSession, notesImpactView, guidedFields, localizePage, setLocalizedText, HoyoLabI18n, secretReferences, openHoyoLogin */
 
 (function () {
 	const { t } = HoyoLabI18n;
@@ -136,6 +136,18 @@
 			showPanel(item.dataset.panel);
 		});
 	}
+	document.getElementById("hoyo-login-open").addEventListener("click", () => {
+		openHoyoLogin({
+			get: reference => secrets[reference],
+			save: (reference, cookie) => {
+				secrets[reference] = cookie;
+				if (!invalidControl()) {
+					render();
+				}
+				report("HoYoLAB cookie added to the draft. Save the configuration to keep it.");
+			}
+		});
+	});
 	form.addEventListener("submit", event => {
 		event.preventDefault();
 		if (!baseline || save.disabled) {

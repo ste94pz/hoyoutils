@@ -4,16 +4,20 @@ const { readFileSync, readdirSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { configFiles, fileLimit } = require("../object/config-editor.js");
 const calculateNotesImpact = require("./notes-impact.js");
+const createHoyoLogin = require("./hoyo-login.js");
 const { validateRuntime } = require("../object/runtime-config.js");
 
 const host = "127.0.0.1";
+const loginPath = "/api/config/hoyo-login";
+const captchaPage = "/hoyo-captcha.html";
+const captchaHosts = "https://*.geetest.com https://*.geetest.net https://*.captchami.com";
 
-async function readBody (request) {
+async function readBody (request, limit = 12 * fileLimit + 4096) {
 	const chunks = [];
 	let size = 0;
 	for await (const chunk of request) {
 		size += chunk.length;
-		if (size > 12 * fileLimit + 4096) {
+		if (size > limit) {
 			throw new Error("The request exceeds the editor size limit.");
 		}
 		chunks.push(chunk);
@@ -21,8 +25,9 @@ async function readBody (request) {
 	return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-function createConfigurator (path) {
+function createConfigurator (path, { passportRequest } = {}) {
 	const files = configFiles(path);
+	const login = createHoyoLogin(passportRequest);
 	const token = randomBytes(32).toString("base64url");
 	const pages = new Map([
 		["/", ["setup/guided.html", "text/html"]],
@@ -33,6 +38,9 @@ function createConfigurator (path) {
 		["/notes-impact-view.js", ["setup/notes-impact-view.js", "application/javascript"]],
 		["/guided.js", ["setup/guided.js", "application/javascript"]],
 		["/guided-fields.js", ["setup/guided-fields.js", "application/javascript"]],
+		["/hoyo-login-view.js", ["setup/hoyo-login-view.js", "application/javascript"]],
+		[captchaPage, ["setup/hoyo-captcha.html", "text/html"]],
+		["/hoyo-captcha.js", ["setup/hoyo-captcha.js", "application/javascript"]],
 		["/secret-references.js", ["object/secret-references.js", "application/javascript"]],
 		["/guided.css", ["setup/guided.css", "text/css"]],
 		["/setup/config/index.html", ["setup/config/index.html", "text/html"]],
@@ -60,6 +68,7 @@ function createConfigurator (path) {
 			}
 		});
 	});
+	server.on("close", login.close);
 
 	async function respond (request, response) {
 		const address = `${host}:${server.address().port}`;
@@ -67,8 +76,9 @@ function createConfigurator (path) {
 		response.setHeader("Cache-Control", "no-store");
 		response.setHeader("Referrer-Policy", "no-referrer");
 		response.setHeader("X-Content-Type-Options", "nosniff");
-		response.setHeader("Content-Security-Policy",
-			`default-src 'none'; script-src 'self' 'sha256-${digest}'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`);
+		response.setHeader("Content-Security-Policy", request.url === captchaPage
+			? `sandbox allow-scripts; default-src 'none'; script-src ${origin}/hoyo-captcha.js ${captchaHosts}; connect-src ${captchaHosts}; style-src 'unsafe-inline' ${captchaHosts}; img-src data: blob: ${captchaHosts}; font-src ${captchaHosts}; media-src ${captchaHosts}; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`
+			: `default-src 'none'; script-src 'self' 'sha256-${digest}'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src ${origin}${captchaPage}; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`);
 		const end = (status, value) => {
 			response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", Connection: "close" })
 				.end(JSON.stringify(value));
@@ -77,7 +87,7 @@ function createConfigurator (path) {
 		if (request.headers.host !== address || (request.headers.origin && request.headers.origin !== origin)) {
 			return end(403, { error: "Open the local URL printed by the configurator." });
 		}
-		if (request.url !== "/api/config" && request.url !== "/api/config/template" && request.url !== "/api/config/notes-impact") {
+		if (request.url !== "/api/config" && request.url !== "/api/config/template" && request.url !== "/api/config/notes-impact" && request.url !== loginPath) {
 			const asset = pages.get(request.url);
 			if (request.method !== "GET" || !asset) {
 				return end(404, { error: "Page unavailable." });
@@ -94,6 +104,16 @@ function createConfigurator (path) {
 		}
 
 		try {
+			if (request.url === loginPath) {
+				if (request.method !== "POST") {
+					return end(405, { error: "Use POST." });
+				}
+				if (request.headers.origin !== origin || request.headers["content-type"] !== "application/json") {
+					return end(403, { error: "Open the local URL printed by the configurator." });
+				}
+				const result = await login.run(await readBody(request, 32_768));
+				return end(result.error ? 400 : 200, result);
+			}
 			if (request.url === "/api/config/template") {
 				if (request.method !== "GET") {
 					return end(405, { error: "Use GET." });
