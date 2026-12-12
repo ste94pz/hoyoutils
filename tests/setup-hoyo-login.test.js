@@ -91,7 +91,9 @@ test("login endpoint is local and authorized, and cookie is saved only via the r
 	const result = await send(draft, {}, `${origin}/api/config`, "PUT");
 	assert.equal(result.status, 200, await result.text());
 	assert.equal((await send(draft, {}, `${origin}/api/config`, "PUT")).status, 409);
-	assert.equal(JSON5.parse(readFileSync(secretsPath, "utf8"))[reference], cookie);
+	const savedCookie = JSON5.parse(readFileSync(secretsPath, "utf8"))[reference];
+	assert.equal(savedCookie.split("; _MHYUUID=")[0], cookie);
+	assert.match(savedCookie.split("; _MHYUUID=")[1], /^[0-9a-f-]{36}$/u);
 	assert.equal(JSON5.parse(readFileSync(configPath, "utf8")).accounts[0].data[0].cookie, reference);
 	assert.doesNotMatch(readFileSync(configPath, "utf8"), /test-stoken/u);
 });

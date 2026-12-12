@@ -36,7 +36,7 @@ daylight-saving changes.
     and has been tested with simulated responses.
   - **Code redemption**: For the scheduled job and `/redeem`, choose a verified
     character with [`character.uid` and `character.region`](CHARACTERS.md) or
-    use the game-record character. Use a cookie that includes `_MHYUUID`.
+    use the game-record character. See [cookie setup](AUTHENTICATION.md#get-a-hoyolab-cookie).
     Redemption sends the configured language. If a CAPTCHA is required, use
     the manual link in the failure message.
 

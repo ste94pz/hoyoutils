@@ -49,7 +49,7 @@ selected after compatibility review, rather than merged automatically.
 | --- | --- |
 | Missing configuration | Create config.json5 or set CONFIG_PATH; for Docker verify the directory contains /app/config/config.json5 |
 | Authentication alert | Replace the affected cookie; successful check-in does not validate redemption tokens |
-| Missing _MHYUUID | Acquire a fresh browser cookie for HSR/ZZZ redemption; other operations may still work |
+| Missing _MHYUUID | Check the saved HoYoLAB cookie and configuration reload. HoYoUtils fills the field when saving or loading valid cookies. |
 | Notes error 10102 | Enable Realtime Notes in the Genshin Battle Chronicle privacy settings yourself |
 | Invalid selected character | Verify game UID and exact server; no automatic fallback is used for an explicit mismatch |
 | Unbound/mismatched Hilichurl event | Review the selected character and explicit binding consent; the bot will not replace an existing different association |

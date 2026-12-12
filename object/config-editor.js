@@ -176,7 +176,7 @@ function configFiles (path) {
 					throw new Error("Enter a secrets object. Use {} when no credentials are needed.");
 				}
 				const migratedNotes = migrateNotesAlerts(settings);
-				const prepared = prepare(settings, secretsPath, supplied);
+				const prepared = prepare(settings, secretsPath, supplied, { generateDeviceIds: true });
 				validate(resolveCredentials({ config: structuredClone(settings), secrets: prepared.secrets }));
 				const next = {
 					config: migratedNotes || prepared.needsMigration ? serialize(settings) : config,

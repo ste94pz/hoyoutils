@@ -14,6 +14,7 @@ const loadConfig = require("../object/config-secrets.js");
 const { configFiles } = require("../object/config-editor.js");
 const windows = process.platform === "win32";
 const posix = { skip: windows };
+const deviceSuffix = /; _MHYUUID=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 function fixture (t, config = {}) {
 	const directory = fs.mkdtempSync(join(tmpdir(), "hoyoutils-secrets-"));
@@ -100,6 +101,12 @@ test("startup migrates credentials, keeps parsed settings and loads the clean fi
 	const secretText = fs.readFileSync(work.secretsPath, "utf8");
 	const clean = JSON5.parse(cleanText);
 	const secrets = JSON5.parse(secretText);
+	const storedCookie = secrets[cookieReference("main")];
+	const storedInline = secrets[cookieReference("account-2")];
+	assert.match(storedCookie, deviceSuffix);
+	assert.match(storedInline, deviceSuffix);
+	assert.equal(storedCookie.replace(deviceSuffix, ""), cookie);
+	assert.equal(storedInline.replace(deviceSuffix, ""), inline);
 
 	if (!windows) {
 		assert.equal(fs.statSync(work.secretsPath).mode & 0o777, 0o600);
@@ -127,9 +134,9 @@ test("startup migrates credentials, keeps parsed settings and loads the clean fi
 	]);
 	assert.deepEqual(secrets, {
 		[cookieReference("account-1")]: "reserved-key",
-		[cookieReference("main")]: cookie,
+		[cookieReference("main")]: storedCookie,
 		[cookieReference("reuse")]: "old-cookie",
-		[cookieReference("account-2")]: inline,
+		[cookieReference("account-2")]: storedInline,
 		[platformReference(11, "token")]: "discord-token",
 		[platformReference(21, "token")]: "telegram-token",
 		[platformReference(21, "webhook.secretToken")]: "telegram-secret",
@@ -155,6 +162,64 @@ test("startup migrates credentials, keeps parsed settings and loads the clean fi
 	assert.equal(second.ltuid, "456");
 	assert.equal(first.refreshCookie, "stoken=synthetic-refresh; mid=synthetic");
 	assert.equal(new HoyoLab("honkai", { id: 5, data: [{}]}).data.length, 0);
+});
+
+test("saved cookies use one UUID per stored value and replacement rotates it", t => {
+	const main = cookieReference("main");
+	const other = "@secret:custom.cookie";
+	const untouched = cookieReference("browser");
+	const unused = cookieReference("unused");
+	const config = {
+		accounts: [
+			{ data: [{ cookie: main }, { cookie: other }]},
+			{ data: [{ cookie: main }]}
+		]
+	};
+	const work = fixture(t, config);
+	const cookie = "ltoken_v2=first; ltuid_v2=123; ltmid_v2=synthetic";
+	const browserCookie = `${cookie}; _MHYUUID=original-browser-id`;
+	work.writeSecrets({ [main]: cookie, [other]: cookie, [untouched]: browserCookie, [unused]: "opaque" });
+
+	const runtime = work.load();
+	const saved = JSON5.parse(fs.readFileSync(work.secretsPath, "utf8"));
+	assert.match(saved[main], deviceSuffix);
+	assert.match(saved[other], deviceSuffix);
+	assert.equal(saved[main].replace(deviceSuffix, ""), cookie);
+	assert.equal(runtime.cookies.main, saved[main]);
+	assert.equal(runtime.accounts[0].data[1].cookie, saved[other]);
+	assert.equal(saved[untouched], browserCookie);
+	assert.equal(saved[unused], "opaque");
+	assert.equal(fs.readFileSync(work.configPath, "utf8"), work.configText);
+	assert.deepEqual(work.load(), runtime);
+
+	const editor = configFiles(work.configPath);
+	const snapshot = editor.load();
+	const nextCookie = cookie.replace("first", "replacement");
+	// Both guided sign-in and the JSON5 editor submit replacements through this draft save.
+	const updated = editor.save({ ...snapshot, secrets: JSON5.stringify({ ...saved, [main]: nextCookie }) }, () => {});
+	const next = JSON5.parse(updated.secrets);
+	assert.match(next[main], deviceSuffix);
+	assert.equal(next[main].replace(deviceSuffix, ""), nextCookie);
+	assert.notEqual(next[main].match(deviceSuffix)[0], saved[main].match(deviceSuffix)[0]);
+	assert.deepEqual(next, { ...saved, [main]: next[main] });
+	assert.equal(work.load().cookies.main, next[main]);
+	assert.equal(editor.load().revision, updated.revision);
+});
+
+test("a retried inline migration reuses UUIDs already published to secrets", t => {
+	const main = cookieReference("main");
+	const account = cookieReference("account-1");
+	const first = "ltoken_v2=first; ltuid_v2=123; ltmid_v2=synthetic";
+	const second = "ltoken_v2=second; ltuid_v2=456; ltmid_v2=synthetic";
+	const work = fixture(t, { cookies: { main: first }, accounts: [{ data: [{ cookie: first }, { cookie: second }]}]});
+	const originalSecrets = {
+		[main]: `${first}; _MHYUUID=11111111-1111-4111-8111-111111111111`,
+		[account]: `${second}; _MHYUUID=22222222-2222-4222-8222-222222222222`
+	};
+	const secretText = work.writeSecrets(originalSecrets);
+	work.load();
+	assert.equal(fs.readFileSync(work.secretsPath, "utf8"), secretText);
+	assert.deepEqual(JSON5.parse(fs.readFileSync(work.configPath, "utf8")).accounts[0].data, [{ cookie: main }, { cookie: account }]);
 });
 
 test("only the sibling secrets file is considered and unresolved references stop startup", t => {

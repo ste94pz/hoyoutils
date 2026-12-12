@@ -12,6 +12,18 @@ const { prefix, cookiePrefix, cookieReference, platformReference, platformFields
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const isSecret = value => typeof value === "string" && value.trim().length > 0;
 const serialize = data => `${JSON5.stringify(data, null, 4)}\n`;
+const appendedDeviceId = /; _MHYUUID=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+function isSameCookie (saved, incoming) {
+	// A previous migration may have written the secret before replacing the inline cookie.
+	return saved === incoming || saved?.replace(appendedDeviceId, "") === incoming;
+}
+
+function needsCookieDeviceId (cookie) {
+	const fields = new Map(Array.from(cookie.matchAll(/(?:^|;)\s*(ltoken_v2|ltuid_v2|ltmid_v2|_MHYUUID)=([^;]*)/gu),
+		([, key, value]) => [key, value.trim()]));
+	return !fields.has("_MHYUUID") && ["ltoken_v2", "ltuid_v2", "ltmid_v2"].every(key => fields.get(key));
+}
 
 const placeholders = new Set([
 	"YOUR_DISCORD_BOT_TOKEN",
@@ -104,7 +116,7 @@ function platformCredentials (platform) {
 		: { field, source: platform, key: field });
 }
 
-function prepare (config, path, existing) {
+function prepare (config, path, existing, { generateDeviceIds = false } = {}) {
 	const invalid = () => new Error(t `Invalid secrets or credential references (${path}). Check the installation guide.`);
 	const { secrets, legacy } = readMap(existing, invalid);
 	const platforms = config.platforms ?? [];
@@ -116,6 +128,7 @@ function prepare (config, path, existing) {
 
 	let needsMigration = false;
 	let secretsChanged = legacy;
+	const cookieRefs = new Set(Object.keys(secrets).filter(key => key.startsWith(cookiePrefix)));
 	const readInline = (source, key) => {
 		const value = source[key];
 		if (value === null || value === undefined) {
@@ -146,10 +159,11 @@ function prepare (config, path, existing) {
 		for (const name of Object.keys(config.cookies)) {
 			const cookie = readInline(config.cookies, name);
 			const reference = isReference(cookie) ? cookie : cookieReference(name);
-			if (isCredential(cookie)) {
+			if (isCredential(cookie) && !isSameCookie(secrets[reference], cookie)) {
 				store(reference, cookie);
 			}
 			if (isReference(cookie) || cookie === "@secret" || isCredential(cookie)) {
+				cookieRefs.add(reference);
 				setReference(config.cookies, name, reference);
 			}
 		}
@@ -170,7 +184,7 @@ function prepare (config, path, existing) {
 			const cookie = readInline(account, "cookie");
 			let reference = isReference(cookie) ? cookie : undefined;
 			if (isCredential(cookie)) {
-				reference = Object.keys(secrets).find(key => key.startsWith(cookiePrefix) && secrets[key] === cookie);
+				reference = [...cookieRefs].find(key => key.startsWith(cookiePrefix) && isSameCookie(secrets[key], cookie));
 				if (reference === undefined) {
 					do {
 						reference = cookieReference(`account-${nextCookie++}`);
@@ -193,6 +207,7 @@ function prepare (config, path, existing) {
 				if (!Object.hasOwn(secrets, reference)) {
 					throw invalid();
 				}
+				cookieRefs.add(reference);
 				setReference(account, "cookie", reference);
 			}
 			else if (cookie === "@secret") {
@@ -237,6 +252,16 @@ function prepare (config, path, existing) {
 		if (platformCredentials(platform).some(({ source, key }) => (key !== "secretToken" || platform.mode === "webhook")
 			&& !Object.hasOwn(secrets, source?.[key]))) {
 			throw invalid();
+		}
+	}
+
+	for (const reference of cookieRefs) {
+		const cookie = secrets[reference];
+		if (needsCookieDeviceId(cookie)) {
+			secretsChanged = true;
+			if (generateDeviceIds) {
+				store(reference, `${cookie}; _MHYUUID=${randomUUID()}`);
+			}
 		}
 	}
 
@@ -294,7 +319,7 @@ function stamp (path) {
 	return stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
 }
 
-function load (configPath, secretsPath, { localize = false } = {}) {
+function load (configPath, secretsPath, { localize = false, generateDeviceIds = false } = {}) {
 	const journal = join(dirname(configPath), journalName);
 	const changed = () => new Error("Configuration files are being updated. Retry after the save finishes.");
 	if (fs.existsSync(journal)) {
@@ -310,7 +335,7 @@ function load (configPath, secretsPath, { localize = false } = {}) {
 		throw changed();
 	}
 	const migratedNotes = migrateNotesAlerts(config);
-	return { config, configStamp: before[0], secretsStamp: before[1], migratedNotes, ...prepare(config, secretsPath, secrets) };
+	return { config, configStamp: before[0], secretsStamp: before[1], migratedNotes, ...prepare(config, secretsPath, secrets, { generateDeviceIds }) };
 }
 
 function lockDirectory (dir) {
@@ -333,7 +358,7 @@ function migrate (configPath, secretsPath, validate) {
 	}
 
 	try {
-		const state = load(configPath, secretsPath);
+		const state = load(configPath, secretsPath, { generateDeviceIds: true });
 		const resolved = resolveCredentials({ ...state, config: structuredClone(state.config) });
 		validate?.(resolved);
 		if (!state.needsMigration && !state.secretsChanged && !state.migratedNotes) {

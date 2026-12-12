@@ -18,12 +18,19 @@ It keeps your password and verification code out of the saved files. To
 replace a cookie shared by multiple games, sign in with the same HoYoLAB
 account, reuse the saved cookie name and confirm the replacement.
 
+When the configurator saves a cookie, or the service loads its configuration,
+HoYoUtils appends a random `_MHYUUID` to the cookie string in `secrets.json5`
+if the field is missing.
+The same value is reused across requests, restarts and on-demand refreshes.
+Replacing the saved string with a different cookie without `_MHYUUID`
+generates a new value. An imported cookie with `_MHYUUID` keeps its own value.
+
 You can also add a cookie manually under **Credentials**. Cookies copied
 from normal HoYoLAB website requests usually do not include `stoken`.
 See the [manual cookie guide](https://gist.github.com/torikushiii/59eff33fc8ea89dbc0b2e7652db9d3fd)
 for browser extraction.
 The optional [HoYoLAB cookie helper](https://github.com/Smexhy/hoyolab-cookie-helper)
-can obtain a full cookie through app login on Windows, macOS or Linux.
+can obtain a cookie with `stoken` through app login on Windows, macOS or Linux.
 Keep the cookie and `secrets.json5` private.
 
 The configured cookie must contain `ltoken_v2`, `ltuid_v2` and `ltmid_v2`, even

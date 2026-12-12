@@ -77,11 +77,11 @@ account is omitted from redemption selectors. Restore the linked
 character/redemption cookie, then wait for the configuration reload and reopen
 `/redeem` to load its identity.
 
-Honkai: Star Rail and Zenless Zone Zero redemption also use their captured
-browser gift endpoints. Their POST requests require the configured cookie's
-`_MHYUUID` value as both the browser identity cookie and `device_uuid`; if it is
-missing, redemption is skipped and the account needs a newly acquired cookie.
-Other account features remain available.
+Honkai: Star Rail, Zenless Zone Zero and Petit Planet use browser gift
+endpoints. HoYoUtils sends the saved cookie's `_MHYUUID` both as a cookie and
+as `device_uuid` in the redemption request. When the field is missing,
+HoYoUtils adds it to the saved cookie as described in
+[authentication](AUTHENTICATION.md#get-a-hoyolab-cookie).
 
 See [authentication](AUTHENTICATION.md) and [character selection](CHARACTERS.md).
 Automatic retries respect the existing cache, per-account queue and server
