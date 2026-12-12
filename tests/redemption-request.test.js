@@ -236,11 +236,16 @@ test("reward codes are saved while waiting behind another request", async () => 
 	assert.equal((await h.request.getPendingCodes("nap_global", account)).length, 0);
 });
 
-test("pending codes are deduplicated against the public feed and respect redeemCode", async () => {
-	const h = harness();
+test("public and pending codes require explicit redemption opt-in", async () => {
+	const h = harness(new Map([["zenless-code", ["OLDER"]]]));
 	h.state.respond = async () => ({ statusCode: 502, body: "Bad gateway" });
 	await h.request(options("REWARD"), { persist: true });
 	const cron = h.load("crons/code-redeem/utils.js");
+	delete h.state.accounts[0].redeemCode;
+	await h.load("crons/code-redeem/index.js").code({ gameName: "nap" });
+	assert.equal(h.state.feeds.length, 0);
+	await cron.checkAndRedeem({ zenless: [{ code: "REWARD" }, { code: "NEW" }]});
+	assert.equal(h.calls.length, 1);
 	h.state.accounts[0].redeemCode = false;
 	await cron.checkAndRedeem({ zenless: [{ code: "REWARD" }]});
 	assert.equal(h.calls.length, 1);

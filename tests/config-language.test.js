@@ -79,7 +79,7 @@ const createSetup = () => {
 	return { context, alerts, exportedText: () => download.text() };
 };
 
-test("setup preserves Tears of Themis redemption opt-in across import/export", async () => {
+test("setup preserves explicit Tears of Themis redemption settings and defaults to false", async () => {
 	const setup = createSetup();
 	for (const value of [true, false, undefined]) {
 		setup.context.importConfigFromText(JSON5.stringify({
@@ -89,7 +89,7 @@ test("setup preserves Tears of Themis redemption opt-in across import/export", a
 		const result = JSON5.parse(await setup.exportedText()).accounts.find(item => item.type === "termis");
 		assert.equal(result.active, true);
 		assert.equal(result.data[0].cookie, "synthetic-cookie");
-		assert.equal(result.data[0].redeemCode, value);
+		assert.equal(result.data[0].redeemCode, value ?? false);
 	}
 });
 

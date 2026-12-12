@@ -123,13 +123,14 @@ for (const enabled of [undefined, false, true]) {
 		assert.equal(loggedIn.ltuid, account.uid);
 		assert.equal(loggedIn.redemptionRoleAvailable, true);
 		assert.equal(HoyoLab.getRegion(loggedIn.region), "Global");
-		assert.equal(loggedIn.redeemCode, enabled);
+		assert.equal(loggedIn.redeemCode, enabled ?? false);
+		assert.equal(loggedIn.redeemCodeConfigured, enabled ?? false);
 		app.HoyoLab.getActiveAccounts = ({ whitelist }) => whitelist === "tot" ? [loggedIn] : [];
 		await app.Cache.set({ key: "tot-code", value: ["OLDER"]});
 		harness.replies.push(roleReply(), { body: { retcode: 0 } });
 		const result = await checkAndRedeem({ tot: [code]});
 		assert.equal(result.success.length, enabled ? 1 : 0);
-		assert.equal(result.manual.length, enabled === undefined ? 1 : 0);
+		assert.equal(result.manual.length, 0);
 		assert.equal(harness.requests.length, enabled ? 3 : 1);
 	});
 }
@@ -143,14 +144,14 @@ test("ToT missing redemption credentials disable redemption while retaining the 
 	assert.equal(controller.accounts[0].redemptionRoleAvailable, false);
 });
 
-test("legacy ToT manual notifications do not suppress another account's failed automatic redemption", async (t) => {
+test("a ToT account without a preference does not suppress another account's automatic retries", async (t) => {
 	const harness = await setup(t);
 	const legacy = { ...account, uid: "3003", redeemCode: undefined };
 	app.HoyoLab.getActiveAccounts = ({ whitelist }) => whitelist === "tot" ? [legacy, account] : [];
 	await app.Cache.set({ key: "tot-code", value: ["OLDER"]});
 	harness.replies.push(roleReply(), { statusCode: 503, body: {} });
 	const first = await checkAndRedeem({ tot: [code]});
-	assert.equal(first.manual.length, 1);
+	assert.equal(first.manual.length, 0);
 	assert.equal(first.failed.length, 1);
 	assert.deepEqual(harness.cache.get("tot-code"), ["OLDER"]);
 	harness.replies.push(roleReply(), { body: { retcode: 0 } });

@@ -3,7 +3,7 @@ const { t } = require("../localization/index.js");
 const { AsyncLocalStorage } = require("node:async_hooks");
 
 const { requestPassportRefresh } = require("./passport-request.js");
-const { canRestoreRedemption, redeemWithRefresh, REDEMPTION_GAME_BIZ, wasRedeemed } = require("./redemption-request.js");
+const { canRedeem, redeemWithRefresh, REDEMPTION_GAME_BIZ, wasRedeemed } = require("./redemption-request.js");
 
 const { normalizeNotesAlerts } = require("./notes-alert-settings.js");
 const DataCache = require("./cache.js");
@@ -122,10 +122,11 @@ module.exports = class HoyoLab {
 			}
 
 			const character = normalizeCharacter(account.character, this.#name);
+			const { redeemCode = false } = account;
 
 			if (["honkai", "tot", "petit"].includes(this.#name)) {
 				const parsedCookie = this.#parseCookie(account.cookie);
-				if (this.#name !== "honkai" && account.redeemCode !== undefined && typeof account.redeemCode !== "boolean") {
+				if (this.#name !== "honkai" && typeof redeemCode !== "boolean") {
 					throw new app.Error({ message: t("Invalid redeemCode provided for HoyoLab expected boolean.") });
 				}
 				this.#data.push({
@@ -133,13 +134,11 @@ module.exports = class HoyoLab {
 					ltuid: parsedCookie.ltuid,
 					redemptionDeviceUuid: parsedCookie.redemptionDeviceUuid,
 					refreshCookie: parsedCookie.refreshCookie,
-					...(this.#name === "tot" && {
-						redeemCode: account.redeemCode === undefined ? undefined : account.redeemCode && parsedCookie.codeRedeem,
-						redeemCodeConfigured: account.redeemCode
+					...(this.#name !== "honkai" && {
+						redeemCode: redeemCode && parsedCookie.codeRedeem,
+						redeemCodeConfigured: redeemCode
 					}),
 					...(this.#name === "petit" && {
-						redeemCode: account.redeemCode === true && parsedCookie.codeRedeem,
-						redeemCodeConfigured: account.redeemCode === true,
 						character,
 						discord: account.discord ?? null
 					}),
@@ -152,7 +151,7 @@ module.exports = class HoyoLab {
 				break;
 			}
 
-			const { redeemCode, shopStatus, dailiesCheck, weekliesCheck, dailyLotteryCheck } = account;
+			const { shopStatus, dailiesCheck, weekliesCheck, dailyLotteryCheck } = account;
 			if (dailiesCheck && typeof dailiesCheck !== "boolean") {
 				throw new app.Error({
 					message: t("Invalid check provided for HoyoLab expected boolean."),
@@ -216,8 +215,8 @@ module.exports = class HoyoLab {
 				ltuid: parsedCookie.ltuid,
 				redemptionDeviceUuid: parsedCookie.redemptionDeviceUuid,
 				refreshCookie: parsedCookie.refreshCookie,
-				redeemCode: parsedCookie.codeRedeem !== false ? redeemCode : parsedCookie.codeRedeem,
-				redeemCodeConfigured: redeemCode,
+				redeemCode: redeemCode === true && parsedCookie.codeRedeem,
+				redeemCodeConfigured: redeemCode === true,
 				shopStatus,
 				dailiesCheck,
 				dailyLotteryCheck,
@@ -521,8 +520,8 @@ module.exports = class HoyoLab {
 			};
 		}
 
-		const disabled = accountData.every(account => account.redeemCode === false && !canRestoreRedemption(account));
-		if (disabled) {
+		const [account] = accountData;
+		if (!canRedeem(account)) {
 			return {
 				success: false,
 				data: {
@@ -532,7 +531,6 @@ module.exports = class HoyoLab {
 		}
 
 		const platform = HoyoLab.get(game);
-		const [account] = accountData;
 		if (account.redemptionRoleAvailable === false) {
 			return { success: false, data: { reason: t("No linked Tears of Themis character found. Link your game character to this HoYoverse account first.") } };
 		}

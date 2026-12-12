@@ -23,7 +23,7 @@ const {
 	buildShopPlanSnapshot,
 	restoreShopPlanItems
 } = require("./mimo-shop-plan.js");
-const { canRestoreRedemption, redeemWithRefresh } = require("./redemption-request.js");
+const { canRedeem, redeemWithRefresh } = require("./redemption-request.js");
 const { appendRedemptionLink } = require("./redemption-notification.js");
 
 // Task status enum matching HoYoLab API
@@ -634,7 +634,7 @@ module.exports = class TravelingMimo {
 	async #redeemReward (account, code, results, lottery = false) {
 		const tag = `${this.#instance.fullName}:Mimo`;
 		const preference = lottery ? account.mimo?.redeemDraw : account.mimo?.redeem;
-		if (preference === false || !(account.redeemCode || canRestoreRedemption(account))) {
+		if (preference === false || !canRedeem(account)) {
 			results.codesObtained.push(code);
 			if (!lottery) {
 				app.Logger.info(tag, t `(${account.uid}) Code obtained (not auto-redeemed): ${code}`);

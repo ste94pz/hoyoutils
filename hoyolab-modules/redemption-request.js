@@ -84,6 +84,8 @@ const canRestoreRedemption = account => account.redeemCode === false
 	&& (!["starrail", "nap", "petit"].includes(account.platform) || Boolean(account.redemptionDeviceUuid))
 	&& app.HoyoLab.hasRefreshCookie?.(account.cookie);
 
+const canRedeem = account => account.redeemCode === true || canRestoreRedemption(account);
+
 const getRedemptionCookieHash = account => {
 	const cookie = app.HoyoLab.parseCookie(account.cookie, {
 		whitelist: ["cookie_token_v2", "account_mid_v2", "account_id_v2", "cookie_token", "account_id"]
@@ -268,4 +270,5 @@ module.exports.isRedemptionLoginExpired = isRedemptionLoginExpired;
 module.exports.redemptionHttpFailure = redemptionHttpFailure;
 module.exports.requiresRedemptionCaptcha = requiresRedemptionCaptcha;
 module.exports.canRestoreRedemption = canRestoreRedemption;
+module.exports.canRedeem = canRedeem;
 module.exports.redeemWithRefresh = redeemWithRefresh;

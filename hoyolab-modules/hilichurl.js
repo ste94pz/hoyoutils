@@ -12,7 +12,7 @@ const { t } = require("../localization/index.js");
 const { getLanguage } = require("../gots/hoyolab-contexts/language.js");
 const { APP_VERSION } = require("../gots/hoyolab-contexts/constants.js");
 const requestWithEventBackoff = require("./event-rate-limit.js");
-const { canRestoreRedemption, redeemWithRefresh } = require("./redemption-request.js");
+const { canRedeem, redeemWithRefresh } = require("./redemption-request.js");
 const { appendRedemptionLink } = require("./redemption-notification.js");
 const HILICHURL_BASE_URL = "https://sg-public-api.hoyolab.com/event/e2023mimotravel/qiuqiu";
 
@@ -490,7 +490,7 @@ module.exports = class HilichurlWorkshop {
 					app.Logger.info(`${this.#instance.fullName}:Hilichurl`, t `(${accountData.uid}) Exchanged ${item.name}${code ? t ` for code: ${code}` : ""}`);
 
 					// Check if auto-redeem is enabled (hilichurl.redeem defaults to true for backward compatibility)
-					const shouldRedeem = accountData.hilichurl?.redeem !== false && (accountData.redeemCode || canRestoreRedemption(accountData));
+					const shouldRedeem = accountData.hilichurl?.redeem !== false && canRedeem(accountData);
 
 					if (code && shouldRedeem) {
 						const redeemResult = await attempt("redeem_code", () => redeemWithRefresh(

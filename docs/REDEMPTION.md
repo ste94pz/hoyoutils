@@ -2,6 +2,11 @@
 
 [Documentation index](README.md) · [HoYoUtils](../README.md)
 
+Set `redeemCode: true` in each account's `data` entry to enable public-code
+redemption, pending retries, eligible event-code redemption and `/redeem`.
+Omitting the setting is equivalent to `redeemCode: false`. If you relied on
+redemption with the setting omitted, add `redeemCode: true` to those accounts.
+
 Genshin code redemption uses the browser gift endpoint for both commands and
 automatic redemption, without DS or native-app headers. The configured language
 is sent as a short language code; `sLangKey` remains `en-us`, matching the
@@ -61,15 +66,11 @@ in on that page and select the intended character or server before submitting.
 Expired, invalid, already-used and usage-limit results omit the link.
 
 Tears of Themis automatic and command redemption share its browser GET endpoint
-after looking up the linked character with the account's cookie. Its setup
-option is `redeemCode` inside the `termis` account's `data` entry: `true`
-enables automatic and command redemption, `false` disables code handling, and
-existing configurations without the option keep manual-code notifications and
-allow command redemption. The existing public-code baseline/cache is preserved,
-so enabling it for a baseline character does not replay previously seen codes. Temporary redemption
-failures remain pending for subsequent runs while automatic redemption is
-enabled. Honkai Impact 3rd still requires redemption outside the bot; `/redeem`
-supports Genshin, HSR, ZZZ and ToT.
+after looking up the linked character with the account's cookie. Configure
+`redeemCode` under the `termis` account group. The public-code baseline is
+preserved when you change the setting. Honkai Impact 3rd requires redemption
+outside the bot. `/redeem` supports Genshin Impact, Honkai: Star Rail,
+Zenless Zone Zero, Petit Planet and Tears of Themis.
 
 If the ToT character cannot be loaded, daily check-in remains available, but the
 account is omitted from redemption selectors. Restore the linked

@@ -5,15 +5,19 @@
 | Game | Check-in | Notes and reminders | Monthly diary | Code redemption | Events |
 | --- | --- | --- | --- | --- | --- |
 | Honkai Impact 3rd | Yes | — | — | Manual outside the bot | — |
-| Petit Planet | Yes | — | — | Automatic opt-in and commands | — |
-| Tears of Themis | Yes | — | — | Automatic opt-in and commands | — |
-| Genshin Impact | Yes | Yes | Yes | Automatic and commands | Hilichurl Workshop |
-| Honkai: Star Rail | Yes | Yes | Yes | Automatic and commands | Traveling Mimo |
-| Zenless Zone Zero | Yes | Yes | — | Automatic and commands | Traveling Mimo |
+| Petit Planet | Yes | — | — | Optional automatic redemption and `/redeem` | — |
+| Tears of Themis | Yes | — | — | Optional automatic redemption and `/redeem` | — |
+| Genshin Impact | Yes | Yes | Yes | Optional automatic redemption and `/redeem` | Hilichurl Workshop |
+| Honkai: Star Rail | Yes | Yes | Yes | Optional automatic redemption and `/redeem` | Traveling Mimo |
+| Zenless Zone Zero | Yes | Yes | — | Optional automatic redemption and `/redeem` | Traveling Mimo |
 
 Availability describes implemented support, not guaranteed backend eligibility.
 Events, rewards and account requirements can change. Check-in defaults to local
 midnight; configurable schedules are described in [scheduling](SCHEDULING.md).
+
+For games with bot redemption, set `redeemCode: true` in the account's `data`
+entry to enable automatic redemption and `/redeem`. The default is `false`,
+including when the setting is omitted. See [code redemption](REDEMPTION.md).
 
 Daily reminders use game server time by default. Set
 `crons.dailiesReminderTimeZone`
@@ -30,19 +34,16 @@ daylight-saving changes.
     same check-in flow. Complete any CAPTCHA in HoYoLAB.
   - The endpoint setup is based on [upstream Petit Planet support](https://github.com/torikushiii/hoyolab-auto/commit/88ce9f96564c47dd8be7ea2fdfe197ff2f967cc1)
     and has been tested with simulated responses.
-  - **Code redemption** takes an explicit `redeemCode: true` on each account.
-    For the scheduled job and `/redeem`, choose a verified character with
-    [`character.uid` and `character.region`](CHARACTERS.md) or use the game-record
-    character. Use a cookie that includes `_MHYUUID`. Redemption sends the
-    configured language. If a CAPTCHA is required, use the manual link in the failure
-    message.
+  - **Code redemption**: For the scheduled job and `/redeem`, choose a verified
+    character with [`character.uid` and `character.region`](CHARACTERS.md) or
+    use the game-record character. Use a cookie that includes `_MHYUUID`.
+    Redemption sends the configured language. If a CAPTCHA is required, use
+    the manual link in the failure message.
 
 - **Tears of Themis**:
   - **Daily check-in**: Runs every midnight local time.
-  - **Code Redeems**: Automatically redeem new public codes when the account's
-    `redeemCode` is `true` (default: `false`), or submit a code with `/redeem`
-    in Telegram or Discord. The account selector shows the Global server, ToT
-    character UID and nickname loaded at login. In Telegram, select the ToT
+  - **Code redemption**: The `/redeem` account selector shows the Global server,
+    ToT character UID and nickname loaded at login. In Telegram, select the ToT
     account and enter the code. Requires a linked game character and redemption
     cookies. Uses the [official gift website](https://tot.hoyoverse.com/gift/);
     no HoYoLAB app redemption is needed.
@@ -58,7 +59,6 @@ daylight-saving changes.
   - **Expedition check**: Check your expeditions and sends a notification if
     they're done.
   - **Realm currency**: Sends a notification if your realm currency is capped.
-  - **Code Redeems**: Search for codes and redeem them automatically.
   - **Traveler's Diary**: Check current and previous monthly currency totals and
     official category breakdowns in your configured language. Results are cached
     for two hours. A percentage comparison is unavailable when the previous
@@ -71,7 +71,6 @@ daylight-saving changes.
     threshold or capped.
   - **Expedition check**: Check your expeditions and sends a notification if
     they're done.
-  - **Code Redeems**: Search for codes and redeem them automatically.
   - **Trailblazer Monthly Calendar**: Check current and previous monthly
     Jade/Pass totals and official category breakdowns in your configured
     language. Results are cached for two hours. A percentage comparison is
@@ -88,7 +87,6 @@ daylight-saving changes.
     claimed the daily lottery reward. Set `dailyLotteryCheck` to `false` on a
     ZZZ account to disable it.
   - **Shop Status**: Notifies you if the shop has finished selling videos.
-  - **Code Redeems**: Search for codes and redeem them automatically.
   - **Traveling Mimo**: Automatically complete Mimo tasks, claim points, and
     exchange for Polychrome.
 

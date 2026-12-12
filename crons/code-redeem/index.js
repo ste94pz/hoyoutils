@@ -1,5 +1,5 @@
 const { t } = require("../../localization/index.js");
-const { canRestoreRedemption } = require("../../hoyolab-modules/redemption-request.js");
+const { canRedeem } = require("../../hoyolab-modules/redemption-request.js");
 const { notifyRedemption } = require("../../hoyolab-modules/redemption-notification.js");
 const { fetchCodes, checkAndRedeem, supportedPlatforms } = require("./utils");
 
@@ -19,7 +19,7 @@ module.exports = {
 			return;
 		}
 
-		const redeemDisabled = accountData.every(account => account.redeemCode === false && !canRestoreRedemption(account));
+		const redeemDisabled = !accountData.some(account => account.platform === "honkai" || canRedeem(account));
 		if (redeemDisabled) {
 			app.Logger.info("CodeRedeem", t("All accounts have redeem disabled"));
 

@@ -7,7 +7,7 @@ const {
 	savePendingCode,
 	waitForQueue,
 	getRedemptionAccount,
-	canRestoreRedemption,
+	canRedeem,
 	redeemWithRefresh
 } = require("../../hoyolab-modules/redemption-request.js");
 
@@ -53,8 +53,7 @@ const GAME_CONFIG = [
 		modulePath: "./tot",
 		cacheKey: "tot-code",
 		platform: "tot",
-		redeemable: true,
-		manualReason: t("Redeem this code from the in-game Exchange menu.")
+		redeemable: true
 	}
 ];
 
@@ -197,20 +196,14 @@ const redeemGameCodes = async (codes, games) => {
 			: [...incoming.values()]
 				.filter(code => !cachedCodes.has(formatCodeValue(code)));
 
-		if (game.redeemable === false || game.key === "tot") {
-			const manualEligibleAccounts = accounts.filter(acc => acc.redeemCode !== false && (game.key !== "tot" || acc.redeemCode === undefined));
-			const manualCacheKey = `${game.cacheKey}:manual`;
-			const notifiedCodes = new Set(await getCachedCodes(manualCacheKey));
-			if (manualEligibleAccounts.length > 0) {
-				const sampleAccount = manualEligibleAccounts[0];
+		if (!game.redeemable) {
+			const sampleAccount = accounts.find(account => account.redeemCode !== false);
+			if (sampleAccount) {
 				const platform = app.HoyoLab.get(sampleAccount.platform ?? game.platform);
 				const platformAssets = platform?.config?.assets ?? {};
 				const accountAssets = sampleAccount.assets ?? {};
 
 				for (const code of pendingCodes) {
-					if (game.key === "tot" && notifiedCodes.has(formatCodeValue(code))) {
-						continue;
-					}
 					manual.push({
 						gameKey: game.key,
 						gameName: sampleAccount.game?.name ?? platformAssets.game ?? game.key.toUpperCase(),
@@ -226,13 +219,13 @@ const redeemGameCodes = async (codes, games) => {
 				}
 			}
 
-			if (manualEligibleAccounts.length > 0 && game.key === "tot") {
-				await appendCodesToCache(manualCacheKey, pendingCodes);
-			}
-			if (game.redeemable === false || !accounts.some(acc => acc.redeemCode === true || canRestoreRedemption(acc))) {
-				await appendCodesToCache(game.cacheKey, pendingCodes);
-				continue;
-			}
+			await appendCodesToCache(game.cacheKey, pendingCodes);
+			continue;
+		}
+
+		if (game.key === "tot" && !accounts.some(canRedeem)) {
+			await appendCodesToCache(game.cacheKey, pendingCodes);
+			continue;
 		}
 
 		const { redeemCodes } = require(game.modulePath);
@@ -241,11 +234,7 @@ const redeemGameCodes = async (codes, games) => {
 		const completedByAccount = [];
 
 		for (const account of accounts) {
-			if (account.redemptionRoleAvailable === false) {
-				continue;
-			}
-			const disabled = game.key === "tot" ? account.redeemCode !== true : account.redeemCode === false;
-			if (disabled && !canRestoreRedemption(account)) {
+			if (account.redemptionRoleAvailable === false || !canRedeem(account)) {
 				continue;
 			}
 

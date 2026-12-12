@@ -135,6 +135,18 @@ for (const [game, definition] of Object.entries(games)) {
 	}
 }
 
+test("account parsing disables redemption when the preference is omitted", async (t) => {
+	await setup(t);
+	for (const game of ["genshin", "starrail", "nap", "petit", "tot"]) {
+		const controller = new HoyoLab(game, {
+			id: 1,
+			data: [{ cookie: `${authCookie}; _MHYUUID=${deviceUuid}` }]
+		}, { config: { maxStamina: 300 } });
+		assert.equal(controller.data[0].redeemCode, false, game);
+		assert.equal(controller.data[0].redeemCodeConfigured, false, game);
+	}
+});
+
 test("account parsing preserves _MHYUUID outside the normalized auth cookie", async (t) => {
 	await setup(t);
 	const controller = new HoyoLab("starrail", {

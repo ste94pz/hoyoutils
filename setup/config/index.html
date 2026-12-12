@@ -441,7 +441,6 @@
                 <select id="tearsredeemCode">
                     <option value="false" data-i18n="false">false</option>
                     <option value="true" data-i18n="true">true</option>
-                    <option value="manual" data-i18n="Manual redemption notifications">Manual redemption notifications</option>
                 </select>
             </div>
         </div>
@@ -1169,7 +1168,7 @@
         function fillTearsAccount(accountElement, data) {
             const entry = data || {};
             fillAccountCookie(accountElement, entry);
-            setBooleanSelectValue(accountElement.querySelector('select[id*="tearsredeemCode"]'), entry.redeemCode, 'manual');
+            setBooleanSelectValue(accountElement.querySelector('select[id*="tearsredeemCode"]'), entry.redeemCode);
         }
 
         function fillCharacterSelection(accountElement, entry) {
@@ -1552,9 +1551,7 @@
             tearsAccounts.forEach(accountElement => {
                 const accountData = {
                     ...readAccountCookie(accountElement),
-                    ...(accountElement.querySelector('select[id*="tearsredeemCode"]').value !== 'manual' && {
-                        redeemCode: accountElement.querySelector('select[id*="tearsredeemCode"]').value === 'true',
-                    }),
+                    redeemCode: accountElement.querySelector('select[id*="tearsredeemCode"]').value === 'true',
                 };
                 config.accounts[1].data.push(preserveAccountRow(accountElement, accountData));
             });
